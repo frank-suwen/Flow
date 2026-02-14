@@ -1,0 +1,10 @@
+node_modules
+frontend/node_modules
+dist
+frontend/dist
+.env
+.env.local
+*.log
+.DS_Store
+.vercel
+frontend/tsconfig.tsbuildinfo

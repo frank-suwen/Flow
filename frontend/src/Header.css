@@ -1,0 +1,64 @@
+/* FILE: frontend/src/Header.css */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  padding-top: max(1rem, var(--safe-area-top));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.header-text {
+  min-width: 0;
+}
+
+.header-title {
+  margin: 0 0 0.15rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.header-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.header-refresh {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--card-hover);
+  color: var(--text);
+  transition: background 0.2s, color 0.2s;
+}
+
+.header-refresh:hover:not(:disabled) {
+  background: var(--border);
+  color: var(--accent);
+}
+
+.header-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.header-refresh-spin {
+  animation: header-spin 0.8s linear infinite;
+}
+
+@keyframes header-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

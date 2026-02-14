@@ -1,0 +1,226 @@
+// FILE: frontend/src/ReaderView.tsx
+
+import { useState, useEffect } from "react";
+import DOMPurify from "dompurify";
+import type { MergedItem } from "./App";
+import { formatAbsolute } from "./App";
+import { fetchComments, fetchRedditCommentsFromClient, isRedditPostUrl, type CommentThread } from "./api";
+import "./ReaderView.css";
+
+type Props = {
+  item: MergedItem;
+  onBack: () => void;
+  onOpenOriginal: (url: string) => void;
+};
+
+/** Detect if string looks like HTML (has tags). */
+function looksLikeHtml(s: string): boolean {
+  return /<[a-z][\s\S]*>/i.test(s);
+}
+
+/** Reddit escapes hyphens as \\- in markdown; show as plain -. */
+function unescapeRedditHyphens(s: string): string {
+  return s.replace(/\\-/g, "-");
+}
+
+/** Sanitize comment body for display (plain text or simple HTML). */
+function sanitizeCommentBody(body: string): string {
+  const unescaped = unescapeRedditHyphens(body);
+  const withBr = unescaped.replace(/\n/g, "<br>");
+  return DOMPurify.sanitize(withBr, {
+    ALLOWED_TAGS: ["br", "p", "strong", "em", "a", "code", "blockquote"],
+    ALLOWED_ATTR: ["href"],
+  });
+}
+
+/**
+ * Strip the Reddit RSS footer from content.
+ * Reddit RSS items end with: "submitted by /u/... [link] [comments]"
+ * This appears as HTML with <a> tags, or as plain text.
+ */
+function stripRedditRssFooter(html: string): string {
+  // Remove HTML version: "submitted by <a ...>/u/user</a> ... [link] ... [comments]"
+  // The pattern starts with "submitted by" and ends with "[comments]" (or end of string)
+  let cleaned = html.replace(
+    /\s*submitted\s+by\s+.*?\[comments\]\s*(<\/a>)?\s*/gis,
+    ""
+  );
+  // Also remove trailing &#32; (space entities) and leftover <br> tags at the end
+  cleaned = cleaned.replace(/(\s|&#32;|<br\s*\/?>)*$/gi, "");
+  return cleaned.trim();
+}
+
+export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
+  const [threads, setThreads] = useState<CommentThread[] | null>(null);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
+
+  const isReddit = isRedditPostUrl(item.link);
+
+  useEffect(() => {
+    if (!isReddit) return;
+    let cancelled = false;
+    setCommentsLoading(true);
+    setCommentsError(null);
+
+    fetchComments(item.link)
+      .then((res) => {
+        if (!cancelled) {
+          setThreads(res.threads ?? []);
+          setCommentsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        fetchRedditCommentsFromClient(item.link)
+          .then((res) => {
+            if (!cancelled) {
+              setThreads(res.threads ?? []);
+              setCommentsLoading(false);
+            }
+          })
+          .catch((err) => {
+            if (!cancelled) {
+              setCommentsError(
+                err instanceof Error ? err.message : "Could not load comments"
+              );
+              setThreads([]);
+              setCommentsLoading(false);
+            }
+          });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isReddit, item.link]);
+
+  // Strip Reddit RSS footer and unescape \- so list bullets show as -
+  const rawDescription = item.description
+    ? (isReddit
+        ? unescapeRedditHyphens(stripRedditRssFooter(item.description))
+        : item.description)
+    : "";
+  const hasContent = rawDescription.trim().length > 0;
+  const isHtml = hasContent && looksLikeHtml(rawDescription);
+  const sanitized = hasContent && isHtml
+    ? DOMPurify.sanitize(rawDescription, {
+        ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img"],
+        ALLOWED_ATTR: ["href", "src", "alt"],
+      })
+    : hasContent
+      ? rawDescription.replace(/\n/g, "<br>")
+      : "";
+
+  return (
+    <div className="reader">
+      <header className="reader-header">
+        <button type="button" className="reader-back" onClick={onBack} aria-label="Back to list">
+          ← Back
+        </button>
+        <a
+          href={item.link}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="reader-open-original"
+          onClick={(e) => {
+            e.preventDefault();
+            onOpenOriginal(item.link);
+          }}
+        >
+          Open original
+        </a>
+      </header>
+      <article className="reader-article">
+        <h1 className="reader-title">{item.title}</h1>
+        <div className="reader-meta">
+          <span>{item.sourceName}</span>
+          <time dateTime={item.publishedAt} title={formatAbsolute(item.publishedAt)}>
+            {formatAbsolute(item.publishedAt)}
+          </time>
+        </div>
+        {hasContent ? (
+          <div
+            className="reader-content"
+            dangerouslySetInnerHTML={{ __html: sanitized }}
+          />
+        ) : (
+          <p className="reader-no-content">
+            No preview.{" "}
+            <button
+              type="button"
+              className="reader-link-button"
+              onClick={() => onOpenOriginal(item.link)}
+            >
+              Open original article
+            </button>
+          </p>
+        )}
+        {isReddit && (
+          <section className="reader-comments" aria-label="Top comments">
+            <h2 className="reader-comments-title">Top comments</h2>
+            {commentsLoading && <p className="reader-comments-loading">Loading comments…</p>}
+            {commentsError && !commentsLoading && (
+              <div className="reader-comments-error">
+                <p>Comments aren’t available here. Reddit often blocks in-app comment loading when you’re using the app from a browser.</p>
+                <button
+                  type="button"
+                  className="reader-link-button"
+                  onClick={() => onOpenOriginal(item.link)}
+                >
+                  Open on Reddit to view comments
+                </button>
+              </div>
+            )}
+            {!commentsLoading && !commentsError && threads && threads.length === 0 && (
+              <p className="reader-comments-empty">No comments yet.</p>
+            )}
+            {!commentsLoading && threads && threads.length > 0 && (() => {
+              const hasNestedReplies = threads.some(
+                (t) => t.comments.length > 1 || t.comments.some((c) => (c.depth ?? 0) > 0)
+              );
+              return (
+                <>
+                  {!hasNestedReplies && (
+                    <p className="reader-comments-flat-hint">
+                      Top-level comments only. Nested replies aren’t available from this server—open on Reddit for full threads.
+                    </p>
+                  )}
+                  <div className="reader-threads">
+                {threads.map((thread, threadIdx) => (
+                  <section key={threadIdx} className="reader-thread" aria-label={`Thread ${threadIdx + 1}`}>
+                    {thread.comments.map((c, i) => (
+                      <div
+                        key={i}
+                        className={`reader-comment reader-comment--depth-${c.depth ?? 0}`}
+                        data-depth={c.depth ?? 0}
+                        style={{ marginLeft: (c.depth ?? 0) * 24 }}
+                      >
+                        {(c.author || c.score >= 0) && (
+                          <div className="reader-comment-meta">
+                            {c.author && (
+                              <span className="reader-comment-author">{c.author}</span>
+                            )}
+                            {c.score >= 0 && (
+                              <span className="reader-comment-score">{c.score} pts</span>
+                            )}
+                          </div>
+                        )}
+                        <div
+                          className="reader-comment-body"
+                          dangerouslySetInnerHTML={{ __html: sanitizeCommentBody(c.body) }}
+                        />
+                      </div>
+                    ))}
+                  </section>
+                ))}
+                  </div>
+                </>
+              );
+            })()}
+          </section>
+        )}
+      </article>
+    </div>
+  );
+}

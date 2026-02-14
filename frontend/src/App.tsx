@@ -1,0 +1,223 @@
+// FILE: frontend/src/App.tsx
+
+import { useState, useEffect, useCallback, useRef } from "react";
+import type { FeedItem } from "./api";
+import { fetchFeed } from "./api";
+import {
+  loadSources,
+  saveSources,
+  loadHiddenIds,
+  saveHiddenIds,
+  loadCachedItems,
+  saveCachedItems,
+  addHiddenId,
+  type RssSource,
+} from "./storage";
+import { FeedList } from "./FeedList";
+import { ReaderView } from "./ReaderView";
+import { SourceManager } from "./SourceManager";
+import { Header } from "./Header";
+import { BottomNav } from "./BottomNav";
+
+export type MergedItem = FeedItem & { sourceName: string };
+
+/** Max feed items to show and cache; must match storage limit so display is consistent after refresh. */
+const MAX_FEED_ITEMS = 25;
+
+function mergeAndSort(
+  results: { sourceName: string; items: FeedItem[] }[],
+  hiddenIds: Set<string>
+): MergedItem[] {
+  const byId = new Map<string, MergedItem>();
+  for (const { sourceName, items } of results) {
+    for (const item of items) {
+      if (hiddenIds.has(item.id)) continue;
+      const existing = byId.get(item.id);
+      if (!existing) byId.set(item.id, { ...item, sourceName });
+    }
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+  );
+}
+
+function relativeTime(iso: string): string {
+  const d = new Date(iso);
+  const now = Date.now();
+  const diff = now - d.getTime();
+  if (diff < 60_000) return "just now";
+  if (diff < 3600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)}h ago`;
+  if (diff < 604800_000) return `${Math.floor(diff / 86400_000)}d ago`;
+  return d.toLocaleDateString();
+}
+
+export function formatAbsolute(iso: string): string {
+  return new Date(iso).toLocaleString();
+}
+
+export { relativeTime };
+
+export default function App() {
+  const [sources, setSources] = useState<RssSource[]>(() => loadSources());
+  const [hiddenIds, setHiddenIdsState] = useState<Set<string>>(() => loadHiddenIds());
+  const [items, setItems] = useState<MergedItem[]>(() => {
+    const cached = loadCachedItems();
+    const hidden = loadHiddenIds();
+    return cached.filter((i) => !hidden.has(i.id));
+  });
+  const [loading, setLoading] = useState(false);
+  const [perSourceErrors, setPerSourceErrors] = useState<Record<string, string>>({});
+  const [showSources, setShowSources] = useState(false);
+  const [viewingItem, setViewingItem] = useState<MergedItem | null>(null);
+  const listScrollPositionRef = useRef(0);
+
+  const setHiddenIds = useCallback((next: Set<string>) => {
+    setHiddenIdsState(next);
+    saveHiddenIds(next);
+  }, []);
+
+  useEffect(() => {
+    saveSources(sources);
+  }, [sources]);
+
+  const onRefresh = useCallback(async () => {
+    setLoading(true);
+    setPerSourceErrors({});
+    const results: { sourceName: string; items: FeedItem[] }[] = [];
+    for (const src of sources) {
+      try {
+        const data = await fetchFeed(src.url);
+        results.push({ sourceName: src.name, items: data.items });
+      } catch (err) {
+        setPerSourceErrors((prev) => ({
+          ...prev,
+          [src.id]: err instanceof Error ? err.message : "Fetch failed",
+        }));
+      }
+    }
+    const merged = mergeAndSort(results, hiddenIds);
+    const capped = merged.slice(0, MAX_FEED_ITEMS);
+    setItems(capped);
+    saveCachedItems(capped);
+    setLoading(false);
+  }, [sources, hiddenIds]);
+
+  const onHide = useCallback((id: string) => {
+    setHiddenIds(addHiddenId(hiddenIds, id));
+    setItems((prev) => prev.filter((i) => i.id !== id));
+  }, [hiddenIds, setHiddenIds]);
+
+  const onOpenOriginal = useCallback((url: string) => {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }, []);
+
+  const onShare = useCallback(async (item: MergedItem) => {
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({
+          title: item.title,
+          url: item.link,
+          text: item.title,
+        });
+      } else {
+        await navigator.clipboard.writeText(item.link);
+      }
+    } catch {
+      window.open(item.link, "_blank", "noopener,noreferrer");
+    }
+  }, []);
+
+  const onItemClick = useCallback((item: MergedItem) => {
+    listScrollPositionRef.current = window.scrollY;
+    setViewingItem(item);
+  }, []);
+
+  useEffect(() => {
+    if (viewingItem === null && listScrollPositionRef.current > 0) {
+      const savedPos = listScrollPositionRef.current;
+      listScrollPositionRef.current = 0;
+
+      const restore = () => {
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        const clampedPos = Math.min(savedPos, Math.max(0, maxScroll));
+        window.scrollTo(0, clampedPos);
+      };
+
+      // Single restore after layout: double rAF + short delay so the feed list
+      // has time to mount and lay out (avoids wrong position on iOS Safari).
+      let cancelled = false;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const rafId = requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (cancelled) return;
+          timeoutId = window.setTimeout(restore, 120);
+        });
+      });
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(rafId);
+        if (timeoutId != null) window.clearTimeout(timeoutId);
+      };
+    }
+  }, [viewingItem]);
+
+  useEffect(() => {
+    if (viewingItem) {
+      requestAnimationFrame(() => {
+        window.scrollTo(0, 0);
+      });
+    }
+  }, [viewingItem]);
+
+  return (
+    <div className="app">
+      {viewingItem ? (
+        <ReaderView
+          item={viewingItem}
+          onBack={() => setViewingItem(null)}
+          onOpenOriginal={onOpenOriginal}
+        />
+      ) : (
+        <>
+      <Header
+        storyCount={items.length}
+        onRefresh={onRefresh}
+        loading={loading}
+      />
+      {perSourceErrors && Object.keys(perSourceErrors).length > 0 && (
+        <div className="errors">
+          {Object.entries(perSourceErrors).map(([id, msg]) => (
+            <div key={id} className="error-item" role="alert">
+              {sources.find((s) => s.id === id)?.name ?? id}: {msg}
+            </div>
+          ))}
+        </div>
+      )}
+      {showSources ? (
+        <SourceManager
+          sources={sources}
+          setSources={setSources}
+          onClose={() => setShowSources(false)}
+        />
+      ) : (
+        <FeedList
+          items={items}
+          loading={loading}
+          onHide={onHide}
+          onItemClick={onItemClick}
+          onShare={onShare}
+        />
+      )}
+      {!viewingItem && (
+        <BottomNav
+          activeTab={showSources ? "settings" : "feed"}
+          onFeed={() => setShowSources(false)}
+          onSettings={() => setShowSources(true)}
+        />
+      )}
+        </>
+      )}
+    </div>
+  );
+}

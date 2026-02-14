@@ -1,0 +1,225 @@
+// FILE: frontend/src/SourceManager.tsx
+
+import { useState, useEffect } from "react";
+import type { RssSource } from "./storage";
+import { getApiBaseUrl, setApiBaseUrl } from "./storage";
+import "./SourceManager.css";
+
+const newId = () => `src-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+type Props = {
+  sources: RssSource[];
+  setSources: (s: RssSource[] | ((prev: RssSource[]) => RssSource[])) => void;
+  onClose: () => void;
+};
+
+export function SourceManager({ sources, setSources, onClose }: Props) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [addNew, setAddNew] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newUrl, setNewUrl] = useState("");
+  const [backendUrl, setBackendUrlState] = useState(getApiBaseUrl);
+  const [backendSaved, setBackendSaved] = useState(false);
+
+  useEffect(() => {
+    setBackendUrlState(getApiBaseUrl());
+  }, []);
+
+  /** Scroll Settings to top (when entering page or after list changes). */
+  const scrollToTop = () => {
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+    });
+  };
+
+  useEffect(() => {
+    scrollToTop();
+  }, []);
+
+  const saveBackendUrl = () => {
+    setApiBaseUrl(backendUrl || null);
+    setBackendSaved(true);
+    setTimeout(() => setBackendSaved(false), 2000);
+  };
+
+  const startAdd = () => {
+    setAddNew(true);
+    setNewName("");
+    setNewUrl("");
+    setEditingId(null);
+  };
+
+  const saveNew = () => {
+    const name = newName.trim();
+    const url = newUrl.trim();
+    if (!name || !url) return;
+    setSources((prev) => [...prev, { id: newId(), name, url }]);
+    setAddNew(false);
+    setNewName("");
+    setNewUrl("");
+    scrollToTop();
+  };
+
+  const cancelNew = () => {
+    setAddNew(false);
+    setNewName("");
+    setNewUrl("");
+  };
+
+  const deleteSource = (id: string) => {
+    setSources((prev) => prev.filter((s) => s.id !== id));
+    if (editingId === id) setEditingId(null);
+    scrollToTop();
+  };
+
+  const startEdit = (s: RssSource) => {
+    setEditingId(s.id);
+    setAddNew(false);
+  };
+
+  const updateSource = (id: string, name: string, url: string) => {
+    setSources((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, name: name.trim(), url: url.trim() } : s))
+    );
+    setEditingId(null);
+    scrollToTop();
+  };
+
+  return (
+    <div className="source-manager">
+      <div className="source-manager-toolbar">
+        <button type="button" className="source-btn source-btn--primary" onClick={startAdd}>
+          Add source
+        </button>
+        <button type="button" className="source-btn" onClick={onClose}>
+          Done
+        </button>
+      </div>
+
+      <section className="source-manager-section" aria-label="Backend URL">
+        <h3 className="source-manager-section-title">Backend URL (optional)</h3>
+        <p className="source-manager-hint">
+          Use your own backend (e.g. tunnel to your computer) to get nested Reddit comments on
+          iPhone. Leave empty to use the default server.
+        </p>
+        <div className="source-form source-form--inline">
+          <input
+            type="url"
+            placeholder="https://xxxx.ngrok.io"
+            value={backendUrl}
+            onChange={(e) => setBackendUrlState(e.target.value)}
+            className="source-input"
+            aria-label="Backend URL"
+          />
+          <button type="button" className="source-btn source-btn--primary" onClick={saveBackendUrl}>
+            {backendSaved ? "Saved" : "Save"}
+          </button>
+        </div>
+      </section>
+
+      {addNew && (
+        <div className="source-form">
+          <input
+            type="text"
+            placeholder="Name"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="source-input"
+          />
+          <input
+            type="url"
+            placeholder="Feed URL"
+            value={newUrl}
+            onChange={(e) => setNewUrl(e.target.value)}
+            className="source-input"
+          />
+          <div className="source-form-actions">
+            <button type="button" className="source-btn" onClick={cancelNew}>
+              Cancel
+            </button>
+            <button type="button" className="source-btn source-btn--primary" onClick={saveNew}>
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ul className="source-list">
+        {sources.map((s) =>
+          editingId === s.id ? (
+            <SourceEditRow
+              key={s.id}
+              source={s}
+              onSave={(name, url) => updateSource(s.id, name, url)}
+              onCancel={() => setEditingId(null)}
+            />
+          ) : (
+            <li key={s.id} className="source-row">
+              <div className="source-row-info">
+                <span className="source-row-name">{s.name}</span>
+                <span className="source-row-url">{s.url}</span>
+              </div>
+              <div className="source-row-actions">
+                <button type="button" className="source-btn" onClick={() => startEdit(s)}>
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="source-btn source-btn--danger"
+                  onClick={() => deleteSource(s.id)}
+                >
+                  Delete
+                </button>
+              </div>
+            </li>
+          )
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function SourceEditRow({
+  source,
+  onSave,
+  onCancel,
+}: {
+  source: RssSource;
+  onSave: (name: string, url: string) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(source.name);
+  const [url, setUrl] = useState(source.url);
+  return (
+    <li className="source-row source-row--edit">
+      <div className="source-form">
+        <input
+          type="text"
+          placeholder="Name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="source-input"
+        />
+        <input
+          type="url"
+          placeholder="Feed URL"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          className="source-input"
+        />
+        <div className="source-form-actions">
+          <button type="button" className="source-btn" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="source-btn source-btn--primary"
+            onClick={() => onSave(name, url)}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}

@@ -1,0 +1,77 @@
+/* FILE: frontend/src/index.css */
+
+:root {
+  --bg: #f2f2f4;
+  --surface: #ffffff;
+  --card: #ffffff;
+  --card-hover: #f8f8f9;
+  --border: #e5e5e7;
+  --text: #1a1a1a;
+  --muted: #6e6e73;
+  --accent: #e07c54;
+  --accent-hover: #d96a42;
+  --on-accent: #ffffff;
+  --danger: #c0392b;
+  --safe-area-bottom: env(safe-area-inset-bottom, 0);
+  --safe-area-top: env(safe-area-inset-top, 0);
+  --nav-height: 64px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  padding-bottom: calc(var(--nav-height) + var(--safe-area-bottom));
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+.app {
+  min-height: 100dvh;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.errors {
+  padding: 0.75rem 1.25rem;
+  background: rgba(224, 108, 117, 0.1);
+  border-bottom: 1px solid var(--border);
+}
+
+.error-item {
+  font-size: 0.9rem;
+  color: var(--danger);
+  margin: 0.25rem 0;
+}

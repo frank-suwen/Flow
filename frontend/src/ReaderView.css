@@ -1,0 +1,258 @@
+/* FILE: frontend/src/ReaderView.css */
+
+.reader {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+.reader-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.reader-back {
+  padding: 0.5rem 0;
+  font-size: 1rem;
+  color: var(--accent);
+}
+
+.reader-back:hover {
+  color: var(--accent-hover);
+}
+
+.reader-open-original {
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.9rem;
+}
+
+.reader-open-original:hover {
+  background: var(--accent-hover);
+}
+
+.reader-article {
+  flex: 1;
+  padding: 1rem;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  max-width: 48rem;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.reader-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.reader-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.reader-meta time {
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-content {
+  font-size: 1rem;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.reader-content p {
+  margin: 0 0 0.75rem;
+}
+
+.reader-content p:last-child {
+  margin-bottom: 0;
+}
+
+.reader-content a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.reader-content img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+
+.reader-content pre,
+.reader-content code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+  background: var(--surface);
+  padding: 0.15em 0.4em;
+  border-radius: 4px;
+}
+
+.reader-content pre {
+  padding: 0.75rem;
+  overflow-x: auto;
+  margin: 0 0 0.75rem;
+}
+
+.reader-content blockquote {
+  margin: 0 0 0.75rem;
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.reader-no-content {
+  color: var(--muted);
+  margin: 0;
+}
+
+.reader-link-button {
+  color: var(--accent);
+  text-decoration: underline;
+  padding: 0;
+}
+
+.reader-link-button:hover {
+  color: var(--accent-hover);
+}
+
+.reader-comments {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.reader-comments-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.reader-comments-flat-hint {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.reader-comments-loading,
+.reader-comments-empty {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.reader-comments-error {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.reader-comments-error p {
+  margin: 0 0 0.75rem;
+}
+
+.reader-comments-error .reader-link-button {
+  display: inline-block;
+}
+
+.reader-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.reader-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Card style (match feed list) for each comment */
+.reader-thread .reader-comment {
+  margin-bottom: 0;
+  margin-left: 0; /* overridden by inline style for depth */
+  border-left: 4px solid transparent;
+}
+
+/* Nested replies: visible left border, card background */
+.reader-thread .reader-comment[data-depth="1"],
+.reader-thread .reader-comment[data-depth="2"],
+.reader-thread .reader-comment[data-depth="3"],
+.reader-thread .reader-comment[data-depth="4"] {
+  border-left-color: var(--accent);
+}
+
+.reader-thread .reader-comment--depth-1 .reader-comment-meta::before {
+  content: "↳ ";
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.reader-comment {
+  margin-bottom: 0.75rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+  transition: background 0.2s, box-shadow 0.2s;
+  border: none;
+}
+
+.reader-thread .reader-comment {
+  margin-bottom: 0;
+}
+
+.reader-thread .reader-comment:last-child {
+  margin-bottom: 0;
+}
+
+.reader-comment-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.reader-comment-author {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.reader-comment-score {
+  margin-left: auto;
+}
+
+.reader-comment-body {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.reader-comment-body br {
+  display: block;
+  content: "";
+  margin-top: 0.25em;
+}

@@ -1,0 +1,181 @@
+/* FILE: frontend/src/SourceManager.css */
+
+.source-manager {
+  padding: 0 1rem 1rem;
+  max-width: 36rem;
+  margin: 0 auto;
+}
+
+.source-manager-toolbar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+/* Card style (match feed list) */
+.source-manager-section {
+  margin-bottom: 1rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+  border: none;
+}
+
+.source-manager-section-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.source-manager-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.source-form--inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-bottom: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.source-form--inline .source-input {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.source-form--inline .source-btn {
+  flex-shrink: 0;
+}
+
+.source-btn {
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  background: var(--border);
+  color: var(--text);
+}
+
+.source-btn:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.source-btn--primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.source-btn--primary:hover {
+  background: var(--accent-hover);
+}
+
+.source-btn--danger:hover {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+/* Card style for add/edit forms */
+.source-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+  border: none;
+}
+
+.source-input {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.source-input::placeholder {
+  color: var(--muted);
+}
+
+.source-form-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.source-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Card style (match feed list) for each source */
+.source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+  transition: background 0.2s, box-shadow 0.2s;
+  border: none;
+}
+
+.source-row:active {
+  background: var(--card-hover);
+}
+
+.source-row--edit {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+}
+
+.source-row--edit .source-form {
+  margin-bottom: 0;
+  box-shadow: none;
+}
+
+.source-row-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.source-row-name {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 0.25rem;
+}
+
+.source-row-url {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-row-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}

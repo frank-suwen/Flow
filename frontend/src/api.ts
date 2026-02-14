@@ -1,0 +1,149 @@
+// FILE: frontend/src/api.ts
+
+import { getApiBaseUrl } from "./storage";
+
+/** Base URL for API requests. Uses custom Backend URL from Settings if set, else same-origin. */
+function getApiBase(): string {
+  const custom = getApiBaseUrl();
+  if (custom) return custom;
+  return (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+}
+
+export type FeedItem = {
+  id: string;
+  title: string;
+  link: string;
+  publishedAt: string;
+  description?: string;
+  commentCount?: number;
+};
+
+export type FetchFeedResponse = {
+  sourceUrl: string;
+  items: FeedItem[];
+};
+
+export async function fetchFeed(url: string): Promise<FetchFeedResponse> {
+  const endpoint = `${getApiBase()}/api/fetch?url=${encodeURIComponent(url)}`;
+  const res = await fetch(endpoint);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<FetchFeedResponse>;
+}
+
+export type Comment = {
+  body: string;
+  author: string;
+  score: number;
+  depth?: number;
+};
+
+export type CommentThread = { comments: Comment[] };
+
+export type FetchCommentsResponse = { threads: CommentThread[] };
+
+export async function fetchComments(redditPostUrl: string): Promise<FetchCommentsResponse> {
+  const endpoint = `${getApiBase()}/api/comments?url=${encodeURIComponent(redditPostUrl)}`;
+  const res = await fetch(endpoint);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? `HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { threads?: CommentThread[]; comments?: Comment[] };
+  if (data.threads && data.threads.length >= 0) return { threads: data.threads };
+  if (Array.isArray(data.comments)) {
+    return { threads: data.comments.map((c) => ({ comments: [{ ...c, depth: 0 }] })) };
+  }
+  return { threads: [] };
+}
+
+export function isRedditPostUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (
+      u.hostname.replace(/^www\./, "") === "reddit.com" &&
+      /\/r\/[^/]+\/comments\/[^/]+/.test(u.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+const TOP_THREADS = 5;
+const MAX_COMMENTS_PER_THREAD = 5;
+
+function redditCommentsJsonUrl(postUrl: string): string {
+  const u = new URL(postUrl);
+  const path = u.pathname.replace(/\/?$/, "");
+  u.pathname = path + (path.endsWith(".json") ? "" : ".json");
+  return u.toString();
+}
+
+type RedditThing = {
+  kind?: string;
+  data?: {
+    body?: string;
+    author?: string;
+    score?: number;
+    replies?: string | RedditListing;
+  };
+};
+
+type RedditListing = {
+  kind?: string;
+  data?: { children?: RedditThing[] };
+};
+
+function collectThread(thing: RedditThing, depth: number, maxComments: number): Comment[] {
+  const out: Comment[] = [];
+  const queue: { thing: RedditThing; depth: number }[] = [{ thing, depth }];
+  while (out.length < maxComments && queue.length > 0) {
+    const { thing: t, depth: d } = queue.shift()!;
+    const data = t?.data;
+    if (!data || t?.kind === "more") continue;
+    const body = typeof data.body === "string" ? data.body.trim() : "";
+    if (!body || body === "[removed]" || body === "[deleted]") continue;
+    out.push({
+      body: data.body as string,
+      author: typeof data.author === "string" ? data.author : "",
+      score: typeof data.score === "number" ? data.score : -1,
+      depth: d,
+    });
+    const replies = data.replies;
+    if (out.length < maxComments && replies && typeof replies === "object") {
+      const children = (replies as RedditListing)?.data?.children ?? [];
+      for (const child of children) queue.push({ thing: child, depth: d + 1 });
+    }
+  }
+  return out;
+}
+
+function parseRedditThreadsJson(data: unknown): CommentThread[] {
+  if (!Array.isArray(data) || data.length < 2) return [];
+  const commentsListing = data[1] as RedditListing;
+  const children = commentsListing?.data?.children ?? [];
+  const topLevel: RedditThing[] = children.filter(
+    (c) => c?.kind === "t1" && c?.data?.body != null
+  );
+  topLevel.sort((a, b) => (b.data?.score ?? 0) - (a.data?.score ?? 0));
+  const threads: CommentThread[] = [];
+  for (let i = 0; i < TOP_THREADS && i < topLevel.length; i++) {
+    const top = topLevel[i];
+    if (!top) continue;
+    const comments = collectThread(top, 0, MAX_COMMENTS_PER_THREAD);
+    if (comments.length > 0) threads.push({ comments });
+  }
+  return threads;
+}
+
+export async function fetchRedditCommentsFromClient(
+  postUrl: string
+): Promise<FetchCommentsResponse> {
+  const url = redditCommentsJsonUrl(postUrl);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  return { threads: parseRedditThreadsJson(data) };
+}

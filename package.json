@@ -1,0 +1,9 @@
+{
+  "name": "flow-rss-reader",
+  "private": true,
+  "description": "Zero-cost personal RSS reader PWA",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "rss-parser": "^3.13.0"
+  }
+}
