@@ -20,10 +20,9 @@ export type CachedFeedItem = {
 };
 
 const DEFAULT_SOURCES: RssSource[] = [
-  { id: "reddit-programming", name: "Reddit r/programming", url: "https://www.reddit.com/r/programming.json?raw_json=1" },
-  { id: "reddit-cscareerquestions", name: "Reddit/cscareerquestions", url: "https://www.reddit.com/r/cscareerquestions.json?raw_json=1" },
-  { id: "reddit-quantfinance", name: "Reddit/quantfinance", url: "https://www.reddit.com/r/quantfinance.json?raw_json=1" },
-  { id: "reddit-quant", name: "Reddit/quant", url: "https://www.reddit.com/r/quant.json?raw_json=1" },
+  { id: "reddit-cscareerquestions", name: "Reddit/cscareerquestions", url: "https://www.reddit.com/r/cscareerquestions" },
+  { id: "reddit-quantfinance", name: "Reddit/quantfinance", url: "https://www.reddit.com/r/quantfinance" },
+  { id: "reddit-quant", name: "Reddit/quant", url: "https://www.reddit.com/r/quant" },
   { id: "hn", name: "Hacker News", url: "https://hnrss.org/frontpage" },
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
 ];
