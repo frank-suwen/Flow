@@ -141,23 +141,37 @@ export default function App() {
       const restore = () => {
         const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
         const clampedPos = Math.min(savedPos, Math.max(0, maxScroll));
-        window.scrollTo(0, clampedPos);
+        window.scrollTo({ top: clampedPos, left: 0, behavior: "auto" });
       };
 
-      // Single restore after layout: double rAF + short delay so the feed list
-      // has time to mount and lay out (avoids wrong position on iOS Safari).
+      // Restore at multiple delays: layout can finish at different times (especially
+      // on iOS/Safari or with images). Early restore may clamp to a too-low position
+      // if content isn't laid out yet; a later restore corrects it.
+      const delays = [80, 220, 400];
+      const timeouts: ReturnType<typeof setTimeout>[] = [];
       let cancelled = false;
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+      const schedule = () => {
+        delays.forEach((ms) => {
+          const id = window.setTimeout(() => {
+            if (cancelled) return;
+            restore();
+          }, ms);
+          timeouts.push(id);
+        });
+      };
+
       const rafId = requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (cancelled) return;
-          timeoutId = window.setTimeout(restore, 120);
+          schedule();
         });
       });
+
       return () => {
         cancelled = true;
         cancelAnimationFrame(rafId);
-        if (timeoutId != null) window.clearTimeout(timeoutId);
+        timeouts.forEach((id) => window.clearTimeout(id));
       };
     }
   }, [viewingItem]);

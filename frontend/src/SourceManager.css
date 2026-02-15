@@ -15,7 +15,7 @@
 /* Card style (match feed list) */
 .source-manager-section {
   margin-bottom: 1rem;
-  padding: 1.1rem 1.25rem;
+  padding: 0;
   background: var(--card);
   border-radius: 16px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
@@ -23,10 +23,55 @@
   border: none;
 }
 
-.source-manager-section-title {
-  margin: 0 0 0.5rem;
+.source-manager-section--expanded {
+  padding: 1.1rem 1.25rem;
+}
+
+.source-manager-section--collapsed .source-manager-section-header {
+  margin-bottom: 0;
+}
+
+.source-manager-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 1rem 1.25rem;
+  margin: 0;
+  font: inherit;
   font-size: 1rem;
   font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.source-manager-section-header:hover {
+  color: var(--accent);
+}
+
+.source-manager-section-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.source-manager-section-chevron {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-left: 0.5rem;
+}
+
+.source-manager-section--expanded .source-manager-section-header {
+  padding-bottom: 0.5rem;
+}
+
+.source-manager-section-content {
+  padding: 0 1.25rem 1.1rem;
 }
 
 .source-manager-hint {

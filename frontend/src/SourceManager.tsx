@@ -20,6 +20,7 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
   const [newUrl, setNewUrl] = useState("");
   const [backendUrl, setBackendUrlState] = useState(getApiBaseUrl);
   const [backendSaved, setBackendSaved] = useState(false);
+  const [backendSectionExpanded, setBackendSectionExpanded] = useState(false);
 
   useEffect(() => {
     setBackendUrlState(getApiBaseUrl());
@@ -96,25 +97,42 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
         </button>
       </div>
 
-      <section className="source-manager-section" aria-label="Backend URL">
-        <h3 className="source-manager-section-title">Backend URL (optional)</h3>
-        <p className="source-manager-hint">
-          Use your own backend (e.g. tunnel to your computer) to get nested Reddit comments on
-          iPhone. Leave empty to use the default server.
-        </p>
-        <div className="source-form source-form--inline">
-          <input
-            type="url"
-            placeholder="https://xxxx.ngrok.io"
-            value={backendUrl}
-            onChange={(e) => setBackendUrlState(e.target.value)}
-            className="source-input"
-            aria-label="Backend URL"
-          />
-          <button type="button" className="source-btn source-btn--primary" onClick={saveBackendUrl}>
-            {backendSaved ? "Saved" : "Save"}
-          </button>
-        </div>
+      <section
+        className={`source-manager-section ${backendSectionExpanded ? "source-manager-section--expanded" : "source-manager-section--collapsed"}`}
+        aria-label="Backend URL"
+      >
+        <button
+          type="button"
+          className="source-manager-section-header"
+          onClick={() => setBackendSectionExpanded((e) => !e)}
+          aria-expanded={backendSectionExpanded}
+        >
+          <span className="source-manager-section-title">Backend URL (optional)</span>
+          <span className="source-manager-section-chevron" aria-hidden>
+            {backendSectionExpanded ? "▼" : "▶"}
+          </span>
+        </button>
+        {backendSectionExpanded && (
+          <div className="source-manager-section-content">
+            <p className="source-manager-hint">
+              Use your own backend (e.g. tunnel to your computer) to get nested Reddit comments on
+              iPhone. Leave empty to use the default server.
+            </p>
+            <div className="source-form source-form--inline">
+              <input
+                type="url"
+                placeholder="https://xxxx.ngrok.io"
+                value={backendUrl}
+                onChange={(e) => setBackendUrlState(e.target.value)}
+                className="source-input"
+                aria-label="Backend URL"
+              />
+              <button type="button" className="source-btn source-btn--primary" onClick={saveBackendUrl}>
+                {backendSaved ? "Saved" : "Save"}
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {addNew && (
