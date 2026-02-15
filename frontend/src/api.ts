@@ -71,6 +71,24 @@ export function isRedditPostUrl(url: string): boolean {
   }
 }
 
+/** Extract Hacker News discussion item id from feed item description (e.g. from hnrss.org metadata). */
+export function getHnCommentItemId(description: string | undefined): string | null {
+  if (!description || typeof description !== "string") return null;
+  const match = description.match(/(?:news\.ycombinator\.com\/item\?id=|item\?id=)(\d+)/i);
+  return match?.[1] ?? null;
+}
+
+export async function fetchHnComments(itemId: string): Promise<FetchCommentsResponse> {
+  const endpoint = `${getApiBase()}/api/comments/hn?id=${encodeURIComponent(itemId)}`;
+  const res = await fetch(endpoint);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? `HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { threads?: CommentThread[] };
+  return { threads: data.threads ?? [] };
+}
+
 const TOP_THREADS = 5;
 const MAX_COMMENTS_PER_THREAD = 5;
 

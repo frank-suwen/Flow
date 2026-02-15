@@ -4,7 +4,14 @@ import { useState, useEffect } from "react";
 import DOMPurify from "dompurify";
 import type { MergedItem } from "./App";
 import { formatAbsolute } from "./App";
-import { fetchComments, fetchRedditCommentsFromClient, isRedditPostUrl, type CommentThread } from "./api";
+import {
+  fetchComments,
+  fetchHnComments,
+  fetchRedditCommentsFromClient,
+  getHnCommentItemId,
+  isRedditPostUrl,
+  type CommentThread,
+} from "./api";
 import "./ReaderView.css";
 
 type Props = {
@@ -56,44 +63,76 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const [commentsError, setCommentsError] = useState<string | null>(null);
 
   const isReddit = isRedditPostUrl(item.link);
+  const hnCommentId = getHnCommentItemId(item.description);
+  const isHackerNews = item.sourceName === "Hacker News" && hnCommentId != null;
 
   useEffect(() => {
-    if (!isReddit) return;
-    let cancelled = false;
-    setCommentsLoading(true);
-    setCommentsError(null);
+    if (isReddit) {
+      let cancelled = false;
+      setThreads(null);
+      setCommentsLoading(true);
+      setCommentsError(null);
 
-    fetchComments(item.link)
-      .then((res) => {
-        if (!cancelled) {
-          setThreads(res.threads ?? []);
-          setCommentsLoading(false);
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        fetchRedditCommentsFromClient(item.link)
-          .then((res) => {
-            if (!cancelled) {
-              setThreads(res.threads ?? []);
-              setCommentsLoading(false);
-            }
-          })
-          .catch((err) => {
-            if (!cancelled) {
-              setCommentsError(
-                err instanceof Error ? err.message : "Could not load comments"
-              );
-              setThreads([]);
-              setCommentsLoading(false);
-            }
-          });
-      });
+      fetchComments(item.link)
+        .then((res) => {
+          if (!cancelled) {
+            setThreads(res.threads ?? []);
+            setCommentsLoading(false);
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          fetchRedditCommentsFromClient(item.link)
+            .then((res) => {
+              if (!cancelled) {
+                setThreads(res.threads ?? []);
+                setCommentsLoading(false);
+              }
+            })
+            .catch((err) => {
+              if (!cancelled) {
+                setCommentsError(
+                  err instanceof Error ? err.message : "Could not load comments"
+                );
+                setThreads([]);
+                setCommentsLoading(false);
+              }
+            });
+        });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [isReddit, item.link]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (isHackerNews && hnCommentId) {
+      let cancelled = false;
+      setThreads(null);
+      setCommentsLoading(true);
+      setCommentsError(null);
+
+      fetchHnComments(hnCommentId)
+        .then((res) => {
+          if (!cancelled) {
+            setThreads(res.threads ?? []);
+            setCommentsLoading(false);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setCommentsError(
+              err instanceof Error ? err.message : "Could not load comments"
+            );
+            setThreads([]);
+            setCommentsLoading(false);
+          }
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [isReddit, isHackerNews, hnCommentId, item.link]);
 
   // Strip Reddit RSS footer and unescape \- so list bullets show as -
   const rawDescription = item.description
@@ -156,19 +195,29 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
             </button>
           </p>
         )}
-        {isReddit && (
+        {(isReddit || isHackerNews) && (
           <section className="reader-comments" aria-label="Top comments">
             <h2 className="reader-comments-title">Top comments</h2>
             {commentsLoading && <p className="reader-comments-loading">Loading comments…</p>}
             {commentsError && !commentsLoading && (
               <div className="reader-comments-error">
-                <p>Comments aren’t available here. Reddit often blocks in-app comment loading when you’re using the app from a browser.</p>
+                <p>
+                  {isReddit
+                    ? "Comments aren’t available here. Reddit often blocks in-app comment loading when you’re using the app from a browser."
+                    : "Could not load Hacker News comments."}
+                </p>
                 <button
                   type="button"
                   className="reader-link-button"
-                  onClick={() => onOpenOriginal(item.link)}
+                  onClick={() =>
+                    onOpenOriginal(
+                      isHackerNews && hnCommentId
+                        ? `https://news.ycombinator.com/item?id=${hnCommentId}`
+                        : item.link
+                    )
+                  }
                 >
-                  Open on Reddit to view comments
+                  {isReddit ? "Open on Reddit to view comments" : "Open on Hacker News to view comments"}
                 </button>
               </div>
             )}
@@ -181,7 +230,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
               );
               return (
                 <>
-                  {!hasNestedReplies && (
+                  {isReddit && !hasNestedReplies && (
                     <p className="reader-comments-flat-hint">
                       Top-level comments only. Nested replies aren’t available from this server—open on Reddit for full threads.
                     </p>
@@ -196,12 +245,12 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
                         data-depth={c.depth ?? 0}
                         style={{ marginLeft: (c.depth ?? 0) * 24 }}
                       >
-                        {(c.author || c.score >= 0) && (
+                        {(c.author || c.score > 0) && (
                           <div className="reader-comment-meta">
                             {c.author && (
                               <span className="reader-comment-author">{c.author}</span>
                             )}
-                            {c.score >= 0 && (
+                            {c.score > 0 && (
                               <span className="reader-comment-score">{c.score} pts</span>
                             )}
                           </div>
