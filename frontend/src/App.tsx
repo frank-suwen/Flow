@@ -71,6 +71,7 @@ export default function App() {
   const [showSources, setShowSources] = useState(false);
   const [viewingItem, setViewingItem] = useState<MergedItem | null>(null);
   const listScrollPositionRef = useRef(0);
+  const lastViewedItemIdRef = useRef<string | null>(null);
 
   const setHiddenIds = useCallback((next: Set<string>) => {
     setHiddenIdsState(next);
@@ -130,28 +131,46 @@ export default function App() {
 
   const onItemClick = useCallback((item: MergedItem) => {
     listScrollPositionRef.current = window.scrollY;
+    lastViewedItemIdRef.current = item.id;
     setViewingItem(item);
   }, []);
 
   useEffect(() => {
-    if (viewingItem === null && listScrollPositionRef.current > 0) {
-      const savedPos = listScrollPositionRef.current;
-      listScrollPositionRef.current = 0;
+    if (viewingItem !== null) return;
+    const itemId = lastViewedItemIdRef.current;
+    const savedPos = listScrollPositionRef.current;
+    lastViewedItemIdRef.current = null;
+    listScrollPositionRef.current = 0;
 
-      const restore = () => {
-        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-        const clampedPos = Math.min(savedPos, Math.max(0, maxScroll));
-        window.scrollTo({ top: clampedPos, left: 0, behavior: "auto" });
-      };
+    const scrollTargetIntoView = () => {
+      const el = document.querySelector(`[data-feed-item-id="${itemId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: "auto", block: "start" });
+        return true;
+      }
+      return false;
+    };
 
-      // Restore at multiple delays: layout can finish at different times (especially
-      // on iOS/Safari or with images). Early restore may clamp to a too-low position
-      // if content isn't laid out yet; a later restore corrects it.
-      const delays = [80, 220, 400];
-      const timeouts: ReturnType<typeof setTimeout>[] = [];
-      let cancelled = false;
+    const restoreByPixel = () => {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      const clampedPos = Math.min(savedPos, Math.max(0, maxScroll));
+      window.scrollTo({ top: clampedPos, left: 0, behavior: "auto" });
+    };
 
-      const schedule = () => {
+    const restore = () => {
+      if (itemId && scrollTargetIntoView()) return;
+      if (savedPos > 0) restoreByPixel();
+    };
+
+    // Prefer scrolling the opened item into view (stable across layout shifts).
+    // Run at several delays so we catch the card once the list has laid out.
+    const delays = [80, 220, 400];
+    const timeouts: ReturnType<typeof setTimeout>[] = [];
+    let cancelled = false;
+
+    const rafId = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (cancelled) return;
         delays.forEach((ms) => {
           const id = window.setTimeout(() => {
             if (cancelled) return;
@@ -159,21 +178,14 @@ export default function App() {
           }, ms);
           timeouts.push(id);
         });
-      };
-
-      const rafId = requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (cancelled) return;
-          schedule();
-        });
       });
+    });
 
-      return () => {
-        cancelled = true;
-        cancelAnimationFrame(rafId);
-        timeouts.forEach((id) => window.clearTimeout(id));
-      };
-    }
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      timeouts.forEach((id) => window.clearTimeout(id));
+    };
   }, [viewingItem]);
 
   useEffect(() => {

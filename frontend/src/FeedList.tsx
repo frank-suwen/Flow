@@ -64,7 +64,7 @@ export function FeedList({ items, loading, onHide, onItemClick, onShare }: Props
     <div className="feed-list-wrap">
       <ul className="feed-list" role="feed">
         {items.map((item) => (
-          <li key={item.id} className="feed-card">
+          <li key={item.id} className="feed-card" data-feed-item-id={item.id}>
             <article className="feed-card-inner">
               <div className="feed-card-top">
                 <span className="feed-card-tag">{item.sourceName}</span>
