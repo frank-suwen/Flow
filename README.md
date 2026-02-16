@@ -142,11 +142,16 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 
 ---
 
-## Environment variable
+## Environment variables
 
 - **`VITE_API_BASE_URL`**  
   Optional. Base URL for the API (e.g. `https://your-project.vercel.app`).  
   - **Omitted (or empty)** when the app is served from the same origin as the API (e.g. `vercel dev` or production on Vercel). The client then uses relative `/api/fetch?...`.  
   - **Set** only when the frontend runs on a different origin (e.g. local Vite dev against a deployed API). Example: `VITE_API_BASE_URL=https://flow-xxx.vercel.app` in `frontend/.env`.
+
+- **`GEMINI_API_KEY`**  
+  Optional. Used by backend AI features (e.g. Gemini). Get a key at [Google AI Studio](https://aistudio.google.com/api-keys).  
+  - **Local:** Copy `.env.example` to `.env` and set `GEMINI_API_KEY=your_key`. Do not commit `.env`.  
+  - **Vercel:** Project → Settings → Environment Variables → add `GEMINI_API_KEY` with your key.
 
 No other environment variables are required for the MVP.
