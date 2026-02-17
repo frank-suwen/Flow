@@ -8,6 +8,7 @@ import {
   fetchComments,
   fetchHnComments,
   fetchRedditCommentsFromClient,
+  fetchSummarize,
   getHnCommentItemId,
   isRedditPostUrl,
   type CommentThread,
@@ -61,10 +62,18 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const [threads, setThreads] = useState<CommentThread[] | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
 
   const isReddit = isRedditPostUrl(item.link);
   const hnCommentId = getHnCommentItemId(item.description);
   const isHackerNews = item.sourceName === "Hacker News" && hnCommentId != null;
+
+  useEffect(() => {
+    setSummary(null);
+    setSummaryError(null);
+  }, [item.id]);
 
   useEffect(() => {
     if (isReddit) {
@@ -179,10 +188,47 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
           </time>
         </div>
         {hasContent ? (
-          <div
-            className="reader-content"
-            dangerouslySetInnerHTML={{ __html: sanitized }}
-          />
+          <>
+            <div
+              className="reader-content"
+              dangerouslySetInnerHTML={{ __html: sanitized }}
+            />
+            <div className="reader-summarize-wrap">
+              <button
+                type="button"
+                className="reader-summarize-btn"
+                onClick={() => {
+                  setSummaryError(null);
+                  setSummary(null);
+                  setSummaryLoading(true);
+                  fetchSummarize(item.title, rawDescription)
+                    .then((res) => {
+                      setSummary(res.summary);
+                      setSummaryLoading(false);
+                    })
+                    .catch((err) => {
+                      setSummaryError(err instanceof Error ? err.message : "Could not summarize");
+                      setSummaryLoading(false);
+                    });
+                }}
+                disabled={summaryLoading}
+                aria-busy={summaryLoading}
+              >
+                {summaryLoading ? "Summarizing…" : "Summarize"}
+              </button>
+              {summaryError && (
+                <p className="reader-summarize-error" role="alert">
+                  {summaryError}
+                </p>
+              )}
+              {summary && !summaryLoading && (
+                <div className="reader-summary" aria-label="AI summary">
+                  <h3 className="reader-summary-title">Summary</h3>
+                  <p className="reader-summary-text">{summary}</p>
+                </div>
+              )}
+            </div>
+          </>
         ) : (
           <p className="reader-no-content">
             No preview.{" "}
