@@ -1,11 +1,13 @@
 // FILE: api/ai/summarize.ts
 // POST /api/ai/summarize
-// Body: { title: string, content: string }
+// Body: { title?: string, content?: string, url?: string }
+// When content is empty or metadata-only (e.g. HN "Article URL: ...") and url is provided, fetches the article and summarizes it.
 // Returns: { summary: string }
-// Uses Gemini (GEMINI_API_KEY) to summarize the feed body.
 
 const GEMINI_MODEL = "gemini-2.5-flash";
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const FETCH_TIMEOUT_MS = 12_000;
+const MAX_ARTICLE_CHARS = 30_000;
 
 /** Strip HTML to plain text for the prompt. */
 function stripHtml(html: string): string {
@@ -22,6 +24,60 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+/** True if content looks like feed metadata (e.g. "Article URL: ... Comments URL: ... Points: 61") rather than article body. */
+function looksLikeMetadata(content: string): boolean {
+  const t = content.trim();
+  if (t.length > 800) return false;
+  return (
+    /Article\s+URL\s*:/i.test(t) ||
+    /Comments\s+URL\s*:/i.test(t) ||
+    (/Points\s*:\s*\d+/i.test(t) && /Comments\s*:\s*\d+/i.test(t))
+  );
+}
+
+const MIN_EXTRACT_CHARS = 80;
+
+/** Fetch URL and extract main text from HTML (no external deps). */
+async function fetchArticleText(articleUrl: string): Promise<string> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const res = await fetch(articleUrl, {
+    signal: controller.signal,
+    headers: {
+      "User-Agent":
+        "Mozilla/5.0 (compatible; FlowRSSReader/1.0; +https://github.com/flow-rss)",
+      Accept: "text/html",
+    },
+    redirect: "follow",
+  });
+  clearTimeout(timeoutId);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const html = await res.text();
+
+  const noScriptStyle = html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "");
+
+  // Prefer <article> or <main>
+  let chunk = noScriptStyle;
+  const articleMatch = noScriptStyle.match(/<article[\s>][\s\S]*?<\/article>/i);
+  if (articleMatch) chunk = articleMatch[0];
+  else {
+    const mainMatch = noScriptStyle.match(/<main[\s>][\s\S]*?<\/main>/i);
+    if (mainMatch) chunk = mainMatch[0];
+  }
+  let text = stripHtml(chunk).slice(0, MAX_ARTICLE_CHARS);
+
+  // If semantic regions yielded too little (e.g. JS-rendered or no article/main), use full body
+  if (text.length < MIN_EXTRACT_CHARS) {
+    text = stripHtml(noScriptStyle).slice(0, MAX_ARTICLE_CHARS);
+  }
+  if (text.length < MIN_EXTRACT_CHARS) {
+    throw new Error("Could not extract enough text from article");
+  }
+  return text;
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -32,9 +88,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    let body: { title?: string; content?: string };
+    let body: { title?: string; content?: string; url?: string };
     try {
-      body = (await request.json()) as { title?: string; content?: string };
+      body = (await request.json()) as { title?: string; content?: string; url?: string };
     } catch {
       return new Response(
         JSON.stringify({ error: "Invalid JSON body" }),
@@ -43,12 +99,35 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const title = typeof body.title === "string" ? body.title.trim() : "";
-    const rawContent = typeof body.content === "string" ? body.content : "";
+    let rawContent = typeof body.content === "string" ? body.content : "";
+    let articleUrl = typeof body.url === "string" ? body.url.trim() : "";
+    try {
+      if (articleUrl) {
+        const u = new URL(articleUrl);
+        if (u.protocol !== "http:" && u.protocol !== "https:") articleUrl = "";
+      }
+    } catch {
+      articleUrl = "";
+    }
+
+    // When feed only has metadata (e.g. HN "Article URL: ..."), fetch the article and summarize it.
+    if (articleUrl && (!rawContent.trim() || looksLikeMetadata(stripHtml(rawContent).trim()))) {
+      try {
+        rawContent = await fetchArticleText(articleUrl);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Could not fetch article";
+        return new Response(
+          JSON.stringify({ error: msg, details: msg }),
+          { status: 502, headers: { "Content-Type": "application/json" } }
+        );
+      }
+    }
+
     const content = stripHtml(rawContent).trim();
 
     if (!content && !title) {
       return new Response(
-        JSON.stringify({ error: "Nothing to summarize (provide title and/or content)" }),
+        JSON.stringify({ error: "Nothing to summarize (provide title, content, or url)" }),
         { status: 400, headers: { "Content-Type": "application/json" } }
       );
     }
@@ -67,7 +146,7 @@ export async function POST(request: Request): Promise<Response> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 512, temperature: 0.3 },
+        generationConfig: { maxOutputTokens: 1024, temperature: 0.3 },
       }),
     });
 

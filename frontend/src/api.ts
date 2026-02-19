@@ -35,12 +35,18 @@ export async function fetchFeed(url: string): Promise<FetchFeedResponse> {
 
 export type SummarizeResponse = { summary: string };
 
-export async function fetchSummarize(title: string, content: string): Promise<SummarizeResponse> {
+export async function fetchSummarize(
+  title: string,
+  content: string,
+  articleUrl?: string
+): Promise<SummarizeResponse> {
   const endpoint = `${getApiBase()}/api/ai/summarize`;
+  const body: { title: string; content: string; url?: string } = { title, content };
+  if (articleUrl) body.url = articleUrl;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, content }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

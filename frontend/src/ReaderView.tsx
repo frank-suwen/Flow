@@ -201,7 +201,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
                   setSummaryError(null);
                   setSummary(null);
                   setSummaryLoading(true);
-                  fetchSummarize(item.title, rawDescription)
+                  fetchSummarize(item.title, rawDescription, item.link)
                     .then((res) => {
                       setSummary(res.summary);
                       setSummaryLoading(false);
