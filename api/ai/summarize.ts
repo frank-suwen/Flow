@@ -51,7 +51,13 @@ async function fetchArticleText(articleUrl: string): Promise<string> {
     redirect: "follow",
   });
   clearTimeout(timeoutId);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error("This article may require a subscription or login and couldn't be accessed.");
+    }
+    if (res.status === 404) throw new Error("Article not found.");
+    throw new Error(`HTTP ${res.status}`);
+  }
   const html = await res.text();
 
   const noScriptStyle = html
