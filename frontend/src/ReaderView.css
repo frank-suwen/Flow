@@ -104,12 +104,20 @@
   background: var(--surface);
   padding: 0.15em 0.4em;
   border-radius: 4px;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.reader-content code {
+  word-break: break-word;
 }
 
 .reader-content pre {
   padding: 0.75rem;
-  overflow-x: auto;
   margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
 }
 
 .reader-content blockquote {
