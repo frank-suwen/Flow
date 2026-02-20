@@ -24,6 +24,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "reddit-quantfinance", name: "Reddit/quantfinance", url: "https://www.reddit.com/r/quantfinance" },
   { id: "reddit-quant", name: "Reddit/quant", url: "https://www.reddit.com/r/quant" },
   { id: "hn", name: "Hacker News", url: "https://hnrss.org/frontpage" },
+  { id: "blind", name: "Blind", url: "https://www.teamblind.com" },
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
 ];
 
@@ -47,7 +48,15 @@ function saveJson(key: string, value: unknown): void {
 
 export function loadSources(): RssSource[] {
   const stored = loadJson<RssSource[]>(SOURCES_KEY, []);
-  if (stored.length > 0) return stored;
+  if (stored.length > 0) {
+    // Lightweight migration: add Blind source for existing users if missing.
+    if (!stored.some((s) => s.id === "blind")) {
+      const next = [...stored, { id: "blind", name: "Blind", url: "https://www.teamblind.com" }];
+      saveJson(SOURCES_KEY, next);
+      return next;
+    }
+    return stored;
+  }
   saveJson(SOURCES_KEY, DEFAULT_SOURCES);
   return DEFAULT_SOURCES;
 }

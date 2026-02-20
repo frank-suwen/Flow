@@ -38,6 +38,21 @@ function toISO8601(value: string | Date | undefined): string {
   return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
 }
 
+function stripHtml(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 async function fetchReddit(sourceUrl: string): Promise<FetchResponse> {
   const url = normalizeRedditUrl(sourceUrl);
   const res = await fetch(url, { headers: REDDIT_HEADERS });
@@ -91,6 +106,157 @@ async function fetchRssOrAtom(sourceUrl: string): Promise<FetchResponse> {
       commentCount: Number.isInteger(commentCount) && commentCount >= 0 ? commentCount : undefined,
     };
   });
+  return { sourceUrl, items };
+}
+
+function isBlindUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "");
+    return host === "teamblind.com";
+  } catch {
+    return false;
+  }
+}
+
+const BLIND_HEADERS: Record<string, string> = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "en-US,en;q=0.9",
+  "Cache-Control": "no-cache",
+  Pragma: "no-cache",
+  Referer: "https://www.teamblind.com/",
+};
+
+function extractBlindCandidates(html: string, sourceUrl: string): { title: string; link: string }[] {
+  const out: { title: string; link: string }[] = [];
+  const seen = new Set<string>();
+  const re = /<a[^>]+href="([^"]*\/post\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const href = m[1] ?? "";
+    const inner = m[2] ?? "";
+    const title = stripHtml(inner).trim();
+    if (!title || title.length < 8) continue;
+    const link = href.startsWith("http")
+      ? href
+      : new URL(href.startsWith("/") ? href : `/${href}`, sourceUrl).toString();
+    if (seen.has(link)) continue;
+    seen.add(link);
+    out.push({ title, link });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+function seemsBlindLoginOrBlocked(html: string, finalUrl: string): boolean {
+  if (/\/signin|\/login/i.test(finalUrl)) return true;
+  const text = stripHtml(html).toLowerCase();
+  if (text.length < 120) return true;
+  // Heuristic for explicit auth pages
+  return (
+    text.includes("continue with google") ||
+    text.includes("enter your work email") ||
+    text.includes("forgot password")
+  );
+}
+
+function blindMetaDescription(html: string): string | undefined {
+  const og = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["'][^>]*>/i);
+  if (og?.[1]) return stripHtml(og[1]).trim();
+  const desc = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["'][^>]*>/i);
+  if (desc?.[1]) return stripHtml(desc[1]).trim();
+  return undefined;
+}
+
+/**
+ * Blind pages often embed post body text in script payloads (Next.js flight data).
+ * Extract the longest escaped "__linkify-el-*" children text block to approximate full body.
+ */
+function blindEmbeddedBody(html: string): string | undefined {
+  const blockRe = /\\"__linkify-el-\d+\\",\{[\s\S]*?\\"children\\":\[(.*?)\]\}/g;
+  let best = "";
+  let m: RegExpExecArray | null;
+  while ((m = blockRe.exec(html)) !== null) {
+    const raw = m[1] ?? "";
+    if (!raw) continue;
+    const parts: string[] = [];
+    const strRe = /\\"((?:\\\\.|[^"\\])*)\\"/g;
+    let sm: RegExpExecArray | null;
+    while ((sm = strRe.exec(raw)) !== null) {
+      const token = sm[1] ?? "";
+      try {
+        parts.push(JSON.parse(`"${token}"`) as string);
+      } catch {
+        parts.push(token);
+      }
+    }
+    const text = parts.join("").replace(/\s+/g, " ").trim();
+    if (text.length > best.length) best = text;
+  }
+  return best.length > 0 ? best : undefined;
+}
+
+function blindBodyPreview(html: string): string {
+  const noScriptStyle = html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "");
+  const articleMatch = noScriptStyle.match(/<article[\s>][\s\S]*?<\/article>/i);
+  const mainMatch = noScriptStyle.match(/<main[\s>][\s\S]*?<\/main>/i);
+  const chunk = articleMatch?.[0] ?? mainMatch?.[0] ?? noScriptStyle;
+  return stripHtml(chunk);
+}
+
+async function fetchBlindPostPreview(link: string): Promise<string | null> {
+  try {
+    const res = await fetch(link, { headers: BLIND_HEADERS, redirect: "follow" });
+    if (!res.ok) return null;
+    const html = await res.text();
+    if (seemsBlindLoginOrBlocked(html, res.url)) return null;
+    const embedded = blindEmbeddedBody(html);
+    const meta = blindMetaDescription(html);
+    const body = blindBodyPreview(html);
+    const text = (
+      (embedded && embedded.length >= 80 ? embedded : "") ||
+      (meta && meta.length >= 80 ? meta : "") ||
+      body
+    ).trim();
+    // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
+    if (text.length < 80) return null;
+    return text.slice(0, 3000);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
+  const res = await fetch(sourceUrl, { headers: BLIND_HEADERS, redirect: "follow" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const html = await res.text();
+  if (seemsBlindLoginOrBlocked(html, res.url)) {
+    throw new Error("Blind page requires login or is not publicly readable");
+  }
+
+  const candidates = extractBlindCandidates(html, sourceUrl);
+  const items: FeedItem[] = [];
+
+  // Keep this bounded to avoid slow responses.
+  for (let i = 0; i < candidates.length && i < 20; i++) {
+    const c = candidates[i];
+    if (!c) continue;
+    const preview = await fetchBlindPostPreview(c.link);
+    if (!preview) continue; // Edge case requested: unreadable posts are skipped.
+    items.push({
+      id: stableId(sourceUrl, c.link),
+      title: c.title,
+      link: c.link,
+      publishedAt: new Date().toISOString(),
+      description: preview,
+    });
+    if (items.length >= 25) break;
+  }
+
   return { sourceUrl, items };
 }
 
@@ -231,6 +397,8 @@ export async function GET(request: Request): Promise<Response> {
     let result: FetchResponse;
     if (isRedditUrl(sourceUrl)) {
       result = await fetchReddit(sourceUrl);
+    } else if (isBlindUrl(sourceUrl)) {
+      result = await fetchBlind(sourceUrl);
     } else {
       result = await fetchRssOrAtom(sourceUrl);
     }
