@@ -29,6 +29,8 @@
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
   overflow: hidden;
   transition: background 0.2s, box-shadow 0.2s;
+  /* So scrollIntoView leaves room for sticky header; card top (e.g. delete icon) stays visible */
+  scroll-margin-top: 8rem;
 }
 
 .feed-card:active .feed-card-inner {
