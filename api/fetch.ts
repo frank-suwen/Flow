@@ -170,6 +170,16 @@ function blindMetaDescription(html: string): string | undefined {
   return undefined;
 }
 
+function blindMetaTitle(html: string): string | undefined {
+  const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["'][^>]*>/i);
+  const raw = og?.[1]?.trim();
+  if (!raw) return undefined;
+  const cleaned = stripHtml(raw)
+    .replace(/\s+\|\s+[^|]*Blind$/i, "")
+    .trim();
+  return cleaned || undefined;
+}
+
 /**
  * Blind pages often embed post body text in script payloads (Next.js flight data).
  * Extract the longest escaped "__linkify-el-*" children text block to approximate full body.
@@ -224,12 +234,13 @@ function blindBodyPreview(html: string): string {
   return stripHtml(chunk);
 }
 
-async function fetchBlindPostPreview(link: string): Promise<string | null> {
+async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string } | null> {
   try {
     const res = await fetch(link, { headers: BLIND_HEADERS, redirect: "follow" });
     if (!res.ok) return null;
     const html = await res.text();
     if (seemsBlindLoginOrBlocked(html, res.url)) return null;
+    const title = blindMetaTitle(html);
     const embedded = blindEmbeddedBody(html);
     const meta = blindMetaDescription(html);
     const body = blindBodyPreview(html);
@@ -240,7 +251,7 @@ async function fetchBlindPostPreview(link: string): Promise<string | null> {
     ).trim();
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
     if (text.length < 80) return null;
-    return text.slice(0, 3000);
+    return { preview: text.slice(0, 3000), title };
   } catch {
     return null;
   }
@@ -261,14 +272,14 @@ async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
   for (let i = 0; i < candidates.length && i < 20; i++) {
     const c = candidates[i];
     if (!c) continue;
-    const preview = await fetchBlindPostPreview(c.link);
-    if (!preview) continue; // Edge case requested: unreadable posts are skipped.
+    const extracted = await fetchBlindPostPreview(c.link);
+    if (!extracted) continue; // Edge case requested: unreadable posts are skipped.
     items.push({
       id: stableId(sourceUrl, c.link),
-      title: c.title,
+      title: extracted.title ?? c.title,
       link: c.link,
       publishedAt: new Date().toISOString(),
-      description: preview,
+      description: extracted.preview,
     });
     if (items.length >= 25) break;
   }
