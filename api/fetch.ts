@@ -177,6 +177,7 @@ function blindMetaDescription(html: string): string | undefined {
 function blindEmbeddedBody(html: string): string | undefined {
   const blockRe = /\\"__linkify-el-\d+\\",\{[\s\S]*?\\"children\\":\[(.*?)\]\}/g;
   let best = "";
+  let bestScore = 0;
   let m: RegExpExecArray | null;
   while ((m = blockRe.exec(html)) !== null) {
     const raw = m[1] ?? "";
@@ -192,8 +193,23 @@ function blindEmbeddedBody(html: string): string | undefined {
         parts.push(token);
       }
     }
-    const text = parts.join("").replace(/\s+/g, " ").trim();
-    if (text.length > best.length) best = text;
+    let text = parts.join("");
+    // Blind payload often contains escaped \\n sequences; convert them into real newlines.
+    text = text
+      .replace(/\\n/g, "\n")
+      .replace(/\\r/g, "\n")
+      .replace(/\\t/g, " ")
+      .replace(/\r/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/[ \t]{2,}/g, " ")
+      .trim();
+    const score = text.replace(/\s+/g, " ").trim().length;
+    if (score > bestScore) {
+      best = text;
+      bestScore = score;
+    }
   }
   return best.length > 0 ? best : undefined;
 }
