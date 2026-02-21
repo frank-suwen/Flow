@@ -4,10 +4,11 @@
 // When content is empty or metadata-only (e.g. HN "Article URL: ...") and url is provided, fetches the article and summarizes it.
 // Returns: { summary: string }
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash-lite"] as const;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_ARTICLE_CHARS = 30_000;
+declare const process: { env: Record<string, string | undefined> };
 
 /** Strip HTML to plain text for the prompt. */
 function stripHtml(html: string): string {
@@ -84,6 +85,17 @@ async function fetchArticleText(articleUrl: string): Promise<string> {
   return text;
 }
 
+function looksLikeQuotaError(status: number, details: string): boolean {
+  if (status === 429) return true;
+  const d = details.toLowerCase();
+  return (
+    d.includes("resource_exhausted") ||
+    d.includes("quota") ||
+    d.includes("rate limit") ||
+    d.includes("free_tier_requests")
+  );
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -146,49 +158,62 @@ export async function POST(request: Request): Promise<Response> {
       .filter(Boolean)
       .join("\n\n");
 
-    const url = `${GEMINI_BASE}/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 1024, temperature: 0.3 },
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      return new Response(
-        JSON.stringify({
-          error: "Gemini API error",
-          details: errText.slice(0, 500),
+    const errors: string[] = [];
+    for (const model of GEMINI_MODELS) {
+      const url = `${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 1024, temperature: 0.3 },
         }),
-        { status: 502, headers: { "Content-Type": "application/json" } }
-      );
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        const details = errText.slice(0, 500);
+        errors.push(`${model}: ${details}`);
+        // Fallback only on quota/rate-limit failures.
+        if (looksLikeQuotaError(res.status, details)) continue;
+        return new Response(
+          JSON.stringify({
+            error: "Gemini API error",
+            details,
+          }),
+          { status: 502, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const text =
+        data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
+
+      if (!text) {
+        errors.push(`${model}: Empty response from Gemini`);
+        continue;
+      }
+
+      return new Response(JSON.stringify({ summary: text, model }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, no-store",
+        },
+      });
     }
 
-    const data = (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-    const text =
-      data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
-
-    if (!text) {
-      return new Response(
-        JSON.stringify({ error: "Empty response from Gemini" }),
-        { status: 502, headers: { "Content-Type": "application/json" } }
-      );
-    }
-
-    return new Response(JSON.stringify({ summary: text }), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "private, no-store",
-      },
-    });
+    return new Response(
+      JSON.stringify({
+        error: "Gemini API error",
+        details: errors.join(" | ").slice(0, 1000) || "All configured models failed",
+      }),
+      { status: 502, headers: { "Content-Type": "application/json" } }
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return new Response(
