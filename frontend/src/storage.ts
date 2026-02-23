@@ -21,6 +21,7 @@ export type CachedFeedItem = {
 
 const DEFAULT_SOURCES: RssSource[] = [
   { id: "reddit-cscareerquestions", name: "Reddit/cscareerquestions", url: "https://www.reddit.com/r/cscareerquestions" },
+  { id: "reddit-experienceddevs", name: "Reddit/ExperiencedDevs", url: "https://www.reddit.com/r/ExperiencedDevs/" },
   { id: "reddit-quantfinance", name: "Reddit/quantfinance", url: "https://www.reddit.com/r/quantfinance" },
   { id: "reddit-quant", name: "Reddit/quant", url: "https://www.reddit.com/r/quant" },
   { id: "hn", name: "Hacker News", url: "https://hnrss.org/frontpage" },
@@ -49,9 +50,20 @@ function saveJson(key: string, value: unknown): void {
 export function loadSources(): RssSource[] {
   const stored = loadJson<RssSource[]>(SOURCES_KEY, []);
   if (stored.length > 0) {
-    // Lightweight migration: add Blind source for existing users if missing.
+    // Lightweight migration: add newly introduced defaults for existing users if missing.
+    const missing: RssSource[] = [];
     if (!stored.some((s) => s.id === "blind")) {
-      const next = [...stored, { id: "blind", name: "Blind", url: "https://www.teamblind.com" }];
+      missing.push({ id: "blind", name: "Blind", url: "https://www.teamblind.com" });
+    }
+    if (!stored.some((s) => s.id === "reddit-experienceddevs")) {
+      missing.push({
+        id: "reddit-experienceddevs",
+        name: "Reddit/ExperiencedDevs",
+        url: "https://www.reddit.com/r/ExperiencedDevs/",
+      });
+    }
+    if (missing.length > 0) {
+      const next = [...stored, ...missing];
       saveJson(SOURCES_KEY, next);
       return next;
     }
