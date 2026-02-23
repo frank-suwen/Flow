@@ -15,6 +15,7 @@ type Props = {
 
 export function SourceManager({ sources, setSources, onClose }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
   const [addNew, setAddNew] = useState(false);
   const [newName, setNewName] = useState("");
   const [newUrl, setNewUrl] = useState("");
@@ -48,6 +49,7 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
     setNewName("");
     setNewUrl("");
     setEditingId(null);
+    setExpandedSourceId(null);
   };
 
   const saveNew = () => {
@@ -70,11 +72,13 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
   const deleteSource = (id: string) => {
     setSources((prev) => prev.filter((s) => s.id !== id));
     if (editingId === id) setEditingId(null);
+    if (expandedSourceId === id) setExpandedSourceId(null);
     scrollToTop();
   };
 
   const startEdit = (s: RssSource) => {
     setEditingId(s.id);
+    setExpandedSourceId(null);
     setAddNew(false);
   };
 
@@ -172,23 +176,40 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
               onCancel={() => setEditingId(null)}
             />
           ) : (
-            <li key={s.id} className="source-row">
-              <div className="source-row-info">
+            <li
+              key={s.id}
+              className={`source-row ${expandedSourceId === s.id ? "source-row--expanded" : "source-row--collapsed"}`}
+            >
+              <button
+                type="button"
+                className="source-row-header"
+                onClick={() => setExpandedSourceId((prev) => (prev === s.id ? null : s.id))}
+                aria-expanded={expandedSourceId === s.id}
+              >
                 <span className="source-row-name">{s.name}</span>
-                <span className="source-row-url">{s.url}</span>
-              </div>
-              <div className="source-row-actions">
-                <button type="button" className="source-btn" onClick={() => startEdit(s)}>
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="source-btn source-btn--danger"
-                  onClick={() => deleteSource(s.id)}
-                >
-                  Delete
-                </button>
-              </div>
+                <span className="source-row-chevron" aria-hidden>
+                  {expandedSourceId === s.id ? "▼" : "▶"}
+                </span>
+              </button>
+              {expandedSourceId === s.id && (
+                <div className="source-row-content">
+                  <div className="source-row-info">
+                    <span className="source-row-url">{s.url}</span>
+                  </div>
+                  <div className="source-row-actions">
+                    <button type="button" className="source-btn" onClick={() => startEdit(s)}>
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="source-btn source-btn--danger"
+                      onClick={() => deleteSource(s.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              )}
             </li>
           )
         )}
