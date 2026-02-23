@@ -16,6 +16,7 @@ export type FeedItem = {
   publishedAt: string;
   description?: string;
   commentCount?: number;
+  sourceDetail?: string;
 };
 
 export type FetchFeedResponse = {

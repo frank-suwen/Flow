@@ -33,7 +33,10 @@ function mergeAndSort(
     for (const item of items) {
       if (hiddenIds.has(item.id)) continue;
       const existing = byId.get(item.id);
-      if (!existing) byId.set(item.id, { ...item, sourceName });
+      const displaySourceName = item.sourceDetail?.trim()
+        ? `${sourceName}/${item.sourceDetail.trim()}`
+        : sourceName;
+      if (!existing) byId.set(item.id, { ...item, sourceName: displaySourceName });
     }
   }
   return Array.from(byId.values()).sort(

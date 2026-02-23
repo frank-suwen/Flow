@@ -19,6 +19,7 @@ type FeedItem = {
   publishedAt: string;
   description?: string;
   commentCount?: number;
+  sourceDetail?: string;
 };
 
 type FetchResponse = {
@@ -182,6 +183,24 @@ function blindMetaTitle(html: string): string | undefined {
   return cleaned || undefined;
 }
 
+function blindMetaChannel(html: string): string | undefined {
+  const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["'][^>]*>/i);
+  const raw = og?.[1]?.trim();
+  if (!raw) return undefined;
+  const m = raw.match(/\|\s*(.*?)\s*-\s*Blind\s*$/i);
+  const channel = m?.[1]?.trim();
+  return channel || undefined;
+}
+
+function blindChannelFromCandidateTitle(title: string): string | undefined {
+  // Example noisy listing title:
+  // "Health & Wellness 6d 5761 Living in Europe = upper class life style U.S."
+  const cleaned = stripHtml(title);
+  const m = cleaned.match(/^([A-Za-z&/\-\s]+?)\s+\d+\s*[smhdw]\b/i);
+  const channel = m?.[1]?.trim();
+  return channel && channel.length > 1 ? channel : undefined;
+}
+
 /**
  * Blind pages often embed post body text in script payloads (Next.js flight data).
  * Extract the longest escaped "__linkify-el-*" children text block to approximate full body.
@@ -236,13 +255,14 @@ function blindBodyPreview(html: string): string {
   return stripHtml(chunk);
 }
 
-async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string } | null> {
+async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string; channel?: string } | null> {
   try {
     const res = await fetch(link, { headers: BLIND_HEADERS, redirect: "follow" });
     if (!res.ok) return null;
     const html = await res.text();
     if (seemsBlindLoginOrBlocked(html, res.url)) return null;
     const title = blindMetaTitle(html);
+    const channel = blindMetaChannel(html);
     const embedded = blindEmbeddedBody(html);
     const meta = blindMetaDescription(html);
     const body = blindBodyPreview(html);
@@ -253,7 +273,7 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     ).trim();
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
     if (text.length < 80) return null;
-    return { preview: text.slice(0, 3000), title };
+    return { preview: text.slice(0, 3000), title, channel };
   } catch {
     return null;
   }
@@ -282,6 +302,7 @@ async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
       link: c.link,
       publishedAt: new Date().toISOString(),
       description: extracted.preview,
+      sourceDetail: extracted.channel ?? blindChannelFromCandidateTitle(c.title),
     });
     if (items.length >= 25) break;
   }
