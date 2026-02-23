@@ -48,11 +48,14 @@ function relativeTime(iso: string): string {
   const d = new Date(iso);
   const now = Date.now();
   const diff = now - d.getTime();
+  if (Number.isNaN(d.getTime()) || diff < 0) return "just now";
   if (diff < 60_000) return "just now";
   if (diff < 3600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86400_000) return `${Math.floor(diff / 3600_000)}h ago`;
   if (diff < 604800_000) return `${Math.floor(diff / 86400_000)}d ago`;
-  return d.toLocaleDateString();
+  if (diff < 2_592_000_000) return `${Math.floor(diff / 604_800_000)}w ago`;
+  if (diff < 31_536_000_000) return `${Math.floor(diff / 2_592_000_000)}mo ago`;
+  return `${Math.floor(diff / 31_536_000_000)}y ago`;
 }
 
 export function formatAbsolute(iso: string): string {

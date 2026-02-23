@@ -192,6 +192,19 @@ function blindMetaChannel(html: string): string | undefined {
   return channel || undefined;
 }
 
+function tryIso(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+function blindPublishedAtFromHtml(html: string): string | undefined {
+  const jsonLd = html.match(/"datePublished"\s*:\s*"([^"]+)"/i)?.[1];
+  const articleMeta = html.match(/<meta[^>]+property=["']article:published_time["'][^>]+content=["']([^"']+)["'][^>]*>/i)?.[1];
+  const itemProp = html.match(/<meta[^>]+itemprop=["']datePublished["'][^>]+content=["']([^"']+)["'][^>]*>/i)?.[1];
+  return tryIso(jsonLd) ?? tryIso(articleMeta) ?? tryIso(itemProp);
+}
+
 function blindChannelFromCandidateTitle(title: string): string | undefined {
   // Example noisy listing title:
   // "Health & Wellness 6d 5761 Living in Europe = upper class life style U.S."
@@ -199,6 +212,27 @@ function blindChannelFromCandidateTitle(title: string): string | undefined {
   const m = cleaned.match(/^([A-Za-z&/\-\s]+?)\s+\d+\s*[smhdw]\b/i);
   const channel = m?.[1]?.trim();
   return channel && channel.length > 1 ? channel : undefined;
+}
+
+function blindPublishedAtFromCandidateTitle(title: string): string | undefined {
+  // Example noisy listing title:
+  // "Health & Wellness 6d 5761 Living in Europe = upper class life style U.S."
+  const cleaned = stripHtml(title);
+  const m = cleaned.match(/^[A-Za-z&/\-\s]+?\s+(\d+)\s*([smhdw])\b/i);
+  if (!m) return undefined;
+  const amount = Number(m[1]);
+  const unit = m[2]?.toLowerCase();
+  if (!Number.isFinite(amount) || amount < 0 || !unit) return undefined;
+  const unitMs: Record<string, number> = {
+    s: 1000,
+    m: 60_000,
+    h: 3_600_000,
+    d: 86_400_000,
+    w: 604_800_000,
+  };
+  const ms = unitMs[unit];
+  if (!ms) return undefined;
+  return new Date(Date.now() - amount * ms).toISOString();
 }
 
 /**
@@ -255,7 +289,7 @@ function blindBodyPreview(html: string): string {
   return stripHtml(chunk);
 }
 
-async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string; channel?: string } | null> {
+async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string; channel?: string; publishedAt?: string } | null> {
   try {
     const res = await fetch(link, { headers: BLIND_HEADERS, redirect: "follow" });
     if (!res.ok) return null;
@@ -263,6 +297,7 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     if (seemsBlindLoginOrBlocked(html, res.url)) return null;
     const title = blindMetaTitle(html);
     const channel = blindMetaChannel(html);
+    const publishedAt = blindPublishedAtFromHtml(html);
     const embedded = blindEmbeddedBody(html);
     const meta = blindMetaDescription(html);
     const body = blindBodyPreview(html);
@@ -273,7 +308,7 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     ).trim();
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
     if (text.length < 80) return null;
-    return { preview: text.slice(0, 3000), title, channel };
+    return { preview: text.slice(0, 3000), title, channel, publishedAt };
   } catch {
     return null;
   }
@@ -300,7 +335,7 @@ async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
       id: stableId(sourceUrl, c.link),
       title: extracted.title ?? c.title,
       link: c.link,
-      publishedAt: new Date().toISOString(),
+      publishedAt: extracted.publishedAt ?? blindPublishedAtFromCandidateTitle(c.title) ?? new Date().toISOString(),
       description: extracted.preview,
       sourceDetail: extracted.channel ?? blindChannelFromCandidateTitle(c.title),
     });

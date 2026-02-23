@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import DOMPurify from "dompurify";
 import type { MergedItem } from "./App";
-import { formatAbsolute } from "./App";
+import { formatAbsolute, relativeTime } from "./App";
 import {
   fetchComments,
   fetchHnComments,
@@ -184,7 +184,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
         <div className="reader-meta">
           <span>{item.sourceName}</span>
           <time dateTime={item.publishedAt} title={formatAbsolute(item.publishedAt)}>
-            {formatAbsolute(item.publishedAt)}
+            {relativeTime(item.publishedAt)} · {formatAbsolute(item.publishedAt)}
           </time>
         </div>
         {hasContent ? (
