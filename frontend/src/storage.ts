@@ -5,6 +5,9 @@ const HIDDEN_KEY = "rss_hidden_v1";
 const CACHED_ITEMS_KEY = "rss_items_v1";
 const CACHED_ITEMS_MAX = 25;
 const API_BASE_KEY = "rss_api_base_v1";
+const READ_STATS_KEY = "rss_read_stats_v1";
+const READ_ITEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const READ_ITEM_MAX = 5000;
 
 export type RssSource = { id: string; name: string; url: string };
 
@@ -15,9 +18,40 @@ export type CachedFeedItem = {
   link: string;
   publishedAt: string;
   sourceName: string;
+  sourceId?: string;
   description?: string;
   commentCount?: number;
 };
+
+export type SourceReadStats = {
+  today: number;
+  week: number;
+  total: number;
+  lastReadAt?: string;
+};
+
+type SourceReadStatsBucket = {
+  dayKey: string;
+  dayCount: number;
+  weekKey: string;
+  weekCount: number;
+  total: number;
+  lastReadAt?: string;
+};
+
+type ReadStatsStore = {
+  version: 1;
+  source: Record<string, SourceReadStatsBucket>;
+  seenItemIds: Record<string, string>;
+};
+
+function createEmptyReadStats(): ReadStatsStore {
+  return {
+    version: 1,
+    source: {},
+    seenItemIds: {},
+  };
+}
 
 const DEFAULT_SOURCES: RssSource[] = [
   { id: "reddit-cscareerquestions", name: "Reddit/cscareerquestions", url: "https://www.reddit.com/r/cscareerquestions" },
@@ -45,6 +79,70 @@ function saveJson(key: string, value: unknown): void {
   } catch {
     /* ignore */
   }
+}
+
+function todayKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function weekKey(d: Date): string {
+  const date = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = (date.getDay() + 6) % 7; // Monday=0, Sunday=6
+  date.setDate(date.getDate() - day + 3); // Thursday in current week
+  const firstThursday = new Date(date.getFullYear(), 0, 4);
+  const firstDay = (firstThursday.getDay() + 6) % 7;
+  firstThursday.setDate(firstThursday.getDate() - firstDay + 3);
+  const weekNo = 1 + Math.round((date.getTime() - firstThursday.getTime()) / 604_800_000);
+  return `${date.getFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+}
+
+function normalizeBucket(bucket: SourceReadStatsBucket | undefined, now: Date): SourceReadStatsBucket {
+  const day = todayKey(now);
+  const week = weekKey(now);
+  const next = bucket ?? {
+    dayKey: day,
+    dayCount: 0,
+    weekKey: week,
+    weekCount: 0,
+    total: 0,
+  };
+  if (next.dayKey !== day) {
+    next.dayKey = day;
+    next.dayCount = 0;
+  }
+  if (next.weekKey !== week) {
+    next.weekKey = week;
+    next.weekCount = 0;
+  }
+  return next;
+}
+
+function loadReadStatsStore(): ReadStatsStore {
+  const raw = loadJson<ReadStatsStore | null>(READ_STATS_KEY, null);
+  if (!raw || raw.version !== 1 || typeof raw !== "object") return createEmptyReadStats();
+  return {
+    version: 1,
+    source: raw.source && typeof raw.source === "object" ? raw.source : {},
+    seenItemIds: raw.seenItemIds && typeof raw.seenItemIds === "object" ? raw.seenItemIds : {},
+  };
+}
+
+function saveReadStatsStore(store: ReadStatsStore): void {
+  saveJson(READ_STATS_KEY, store);
+}
+
+function cleanupSeenItems(store: ReadStatsStore, nowMs: number): void {
+  const entries = Object.entries(store.seenItemIds)
+    .filter(([, iso]) => {
+      const ts = new Date(iso).getTime();
+      return Number.isFinite(ts) && nowMs - ts <= READ_ITEM_TTL_MS;
+    })
+    .sort((a, b) => new Date(b[1]).getTime() - new Date(a[1]).getTime())
+    .slice(0, READ_ITEM_MAX);
+  store.seenItemIds = Object.fromEntries(entries);
 }
 
 export function loadSources(): RssSource[] {
@@ -126,4 +224,47 @@ export function setApiBaseUrl(url: string | null): void {
   } catch {
     /* ignore */
   }
+}
+
+export function recordItemRead(sourceId: string, itemId: string, atIso: string = new Date().toISOString()): boolean {
+  const cleanSourceId = sourceId.trim();
+  const cleanItemId = itemId.trim();
+  if (!cleanSourceId || !cleanItemId) return false;
+  const store = loadReadStatsStore();
+  if (store.seenItemIds[cleanItemId]) return false;
+  const now = new Date(atIso);
+  const safeNow = Number.isFinite(now.getTime()) ? now : new Date();
+  const nowIso = safeNow.toISOString();
+  store.seenItemIds[cleanItemId] = nowIso;
+  cleanupSeenItems(store, safeNow.getTime());
+  const bucket = normalizeBucket(store.source[cleanSourceId], safeNow);
+  bucket.dayCount += 1;
+  bucket.weekCount += 1;
+  bucket.total += 1;
+  bucket.lastReadAt = nowIso;
+  store.source[cleanSourceId] = bucket;
+  saveReadStatsStore(store);
+  return true;
+}
+
+export function loadReadStatsBySource(sourceIds: string[]): Record<string, SourceReadStats> {
+  const now = new Date();
+  const store = loadReadStatsStore();
+  const out: Record<string, SourceReadStats> = {};
+  for (const id of sourceIds) {
+    const bucket = normalizeBucket(store.source[id], now);
+    store.source[id] = bucket;
+    out[id] = {
+      today: bucket.dayCount,
+      week: bucket.weekCount,
+      total: bucket.total,
+      lastReadAt: bucket.lastReadAt,
+    };
+  }
+  saveReadStatsStore(store);
+  return out;
+}
+
+export function clearReadStats(): void {
+  saveReadStatsStore(createEmptyReadStats());
 }

@@ -4,6 +4,9 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import type { FeedItem } from "./api";
 import { fetchFeed } from "./api";
 import {
+  clearReadStats,
+  recordItemRead,
+  loadReadStatsBySource,
   loadSources,
   saveSources,
   loadHiddenIds,
@@ -11,6 +14,7 @@ import {
   loadCachedItems,
   saveCachedItems,
   addHiddenId,
+  type SourceReadStats,
   type RssSource,
 } from "./storage";
 import { FeedList } from "./FeedList";
@@ -19,24 +23,24 @@ import { SourceManager } from "./SourceManager";
 import { Header } from "./Header";
 import { BottomNav } from "./BottomNav";
 
-export type MergedItem = FeedItem & { sourceName: string };
+export type MergedItem = FeedItem & { sourceName: string; sourceId: string };
 
 /** Max feed items to show and cache; must match storage limit so display is consistent after refresh. */
 const MAX_FEED_ITEMS = 25;
 
 function mergeAndSort(
-  results: { sourceName: string; items: FeedItem[] }[],
+  results: { sourceId: string; sourceName: string; items: FeedItem[] }[],
   hiddenIds: Set<string>
 ): MergedItem[] {
   const byId = new Map<string, MergedItem>();
-  for (const { sourceName, items } of results) {
+  for (const { sourceId, sourceName, items } of results) {
     for (const item of items) {
       if (hiddenIds.has(item.id)) continue;
       const existing = byId.get(item.id);
       const displaySourceName = item.sourceDetail?.trim()
         ? `${sourceName}/${item.sourceDetail.trim()}`
         : sourceName;
-      if (!existing) byId.set(item.id, { ...item, sourceName: displaySourceName });
+      if (!existing) byId.set(item.id, { ...item, sourceName: displaySourceName, sourceId });
     }
   }
   return Array.from(byId.values()).sort(
@@ -70,8 +74,13 @@ export default function App() {
   const [items, setItems] = useState<MergedItem[]>(() => {
     const cached = loadCachedItems();
     const hidden = loadHiddenIds();
-    return cached.filter((i) => !hidden.has(i.id));
+    return cached
+      .filter((i) => !hidden.has(i.id))
+      .map((i) => ({ ...i, sourceId: i.sourceId ?? "" }));
   });
+  const [readStatsBySource, setReadStatsBySource] = useState<Record<string, SourceReadStats>>(() =>
+    loadReadStatsBySource(loadSources().map((s) => s.id))
+  );
   const [loading, setLoading] = useState(false);
   const [perSourceErrors, setPerSourceErrors] = useState<Record<string, string>>({});
   const [showSources, setShowSources] = useState(false);
@@ -88,14 +97,18 @@ export default function App() {
     saveSources(sources);
   }, [sources]);
 
+  useEffect(() => {
+    setReadStatsBySource(loadReadStatsBySource(sources.map((s) => s.id)));
+  }, [sources]);
+
   const onRefresh = useCallback(async () => {
     setLoading(true);
     setPerSourceErrors({});
-    const results: { sourceName: string; items: FeedItem[] }[] = [];
+    const results: { sourceId: string; sourceName: string; items: FeedItem[] }[] = [];
     for (const src of sources) {
       try {
         const data = await fetchFeed(src.url);
-        results.push({ sourceName: src.name, items: data.items });
+        results.push({ sourceId: src.id, sourceName: src.name, items: data.items });
       } catch (err) {
         setPerSourceErrors((prev) => ({
           ...prev,
@@ -140,6 +153,17 @@ export default function App() {
     lastViewedItemIdRef.current = item.id;
     setViewingItem(item);
   }, []);
+
+  useEffect(() => {
+    if (!viewingItem) return;
+    const id = window.setTimeout(() => {
+      if (!viewingItem.sourceId) return;
+      const changed = recordItemRead(viewingItem.sourceId, viewingItem.id);
+      if (!changed) return;
+      setReadStatsBySource(loadReadStatsBySource(sources.map((s) => s.id)));
+    }, 3000);
+    return () => window.clearTimeout(id);
+  }, [viewingItem, sources]);
 
   useEffect(() => {
     if (viewingItem !== null) return;
@@ -229,7 +253,12 @@ export default function App() {
       {showSources ? (
         <SourceManager
           sources={sources}
+          readStatsBySource={readStatsBySource}
           setSources={setSources}
+          onResetReadStats={() => {
+            clearReadStats();
+            setReadStatsBySource(loadReadStatsBySource(sources.map((s) => s.id)));
+          }}
           onClose={() => setShowSources(false)}
         />
       ) : (

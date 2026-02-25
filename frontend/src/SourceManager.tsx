@@ -1,7 +1,7 @@
 // FILE: frontend/src/SourceManager.tsx
 
 import { useState, useEffect } from "react";
-import type { RssSource } from "./storage";
+import type { RssSource, SourceReadStats } from "./storage";
 import { getApiBaseUrl, setApiBaseUrl } from "./storage";
 import "./SourceManager.css";
 
@@ -9,11 +9,13 @@ const newId = () => `src-${Date.now()}-${Math.random().toString(36).slice(2, 8)}
 
 type Props = {
   sources: RssSource[];
+  readStatsBySource: Record<string, SourceReadStats>;
   setSources: (s: RssSource[] | ((prev: RssSource[]) => RssSource[])) => void;
+  onResetReadStats: () => void;
   onClose: () => void;
 };
 
-export function SourceManager({ sources, setSources, onClose }: Props) {
+export function SourceManager({ sources, readStatsBySource, setSources, onResetReadStats, onClose }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
   const [addNew, setAddNew] = useState(false);
@@ -96,6 +98,9 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
         <button type="button" className="source-btn source-btn--primary" onClick={startAdd}>
           Add source
         </button>
+        <button type="button" className="source-btn" onClick={onResetReadStats}>
+          Reset read stats
+        </button>
         <button type="button" className="source-btn" onClick={onClose}>
           Done
         </button>
@@ -176,6 +181,9 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
               onCancel={() => setEditingId(null)}
             />
           ) : (
+            (() => {
+              const stats = readStatsBySource[s.id] ?? { today: 0, week: 0, total: 0 };
+              return (
             <li
               key={s.id}
               className={`source-row ${expandedSourceId === s.id ? "source-row--expanded" : "source-row--collapsed"}`}
@@ -186,7 +194,10 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
                 onClick={() => setExpandedSourceId((prev) => (prev === s.id ? null : s.id))}
                 aria-expanded={expandedSourceId === s.id}
               >
-                <span className="source-row-name">{s.name}</span>
+                <span className="source-row-heading">
+                  <span className="source-row-name">{s.name}</span>
+                  <span className="source-row-stats">Read: {stats.today} today · {stats.week} this week</span>
+                </span>
                 <span className="source-row-chevron" aria-hidden>
                   {expandedSourceId === s.id ? "▼" : "▶"}
                 </span>
@@ -195,6 +206,7 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
                 <div className="source-row-content">
                   <div className="source-row-info">
                     <span className="source-row-url">{s.url}</span>
+                    <span className="source-row-total">Total reads: {stats.total}</span>
                   </div>
                   <div className="source-row-actions">
                     <button type="button" className="source-btn" onClick={() => startEdit(s)}>
@@ -211,6 +223,8 @@ export function SourceManager({ sources, setSources, onClose }: Props) {
                 </div>
               )}
             </li>
+              );
+            })()
           )
         )}
       </ul>
