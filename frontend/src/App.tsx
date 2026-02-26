@@ -2,9 +2,12 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { FeedItem } from "./api";
-import { fetchFeed } from "./api";
+import { fetchFeed, fetchMacroWrap } from "./api";
 import {
   clearReadStats,
+  getUsEasternDayContext,
+  loadMacroWrapCache,
+  saveMacroWrapCache,
   recordItemRead,
   loadReadStatsBySource,
   loadSources,
@@ -27,6 +30,7 @@ export type MergedItem = FeedItem & { sourceName: string; sourceId: string };
 
 /** Max feed items to show and cache; must match storage limit so display is consistent after refresh. */
 const MAX_FEED_ITEMS = 25;
+const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 
 function mergeAndSort(
   results: { sourceId: string; sourceName: string; items: FeedItem[] }[],
@@ -107,6 +111,39 @@ export default function App() {
     const results: { sourceId: string; sourceName: string; items: FeedItem[] }[] = [];
     for (const src of sources) {
       try {
+        if (src.id === MACRO_WRAP_SOURCE_ID) {
+          const day = getUsEasternDayContext();
+          if (!day.isWeekday) continue;
+          const cached = loadMacroWrapCache();
+          if (cached && cached.dayKey === day.dayKey) {
+            results.push({
+              sourceId: src.id,
+              sourceName: src.name,
+              items: [{
+                id: cached.item.id,
+                title: cached.item.title,
+                link: cached.item.link,
+                publishedAt: cached.item.publishedAt,
+                description: cached.item.description,
+              }],
+            });
+            continue;
+          }
+          const wrapped = await fetchMacroWrap(day.dayKey, day.weekdayName);
+          const item: FeedItem = {
+            id: `macro-wrap-${day.dayKey}`,
+            title: wrapped.title,
+            link: `https://flow.local/macro-market-wrap/${day.dayKey}`,
+            publishedAt: wrapped.generatedAt,
+            description: wrapped.content,
+          };
+          saveMacroWrapCache({
+            dayKey: day.dayKey,
+            item: { ...item, sourceName: src.name, sourceId: src.id },
+          });
+          results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
+          continue;
+        }
         const data = await fetchFeed(src.url);
         results.push({ sourceId: src.id, sourceName: src.name, items: data.items });
       } catch (err) {

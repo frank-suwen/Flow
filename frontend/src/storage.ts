@@ -6,8 +6,10 @@ const CACHED_ITEMS_KEY = "rss_items_v1";
 const CACHED_ITEMS_MAX = 25;
 const API_BASE_KEY = "rss_api_base_v1";
 const READ_STATS_KEY = "rss_read_stats_v1";
+const MACRO_WRAP_CACHE_KEY = "rss_macro_wrap_cache_v1";
 const READ_ITEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const READ_ITEM_MAX = 5000;
+const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 
 export type RssSource = { id: string; name: string; url: string };
 
@@ -28,6 +30,17 @@ export type SourceReadStats = {
   week: number;
   total: number;
   lastReadAt?: string;
+};
+
+export type DayContext = {
+  dayKey: string;
+  weekdayName: string;
+  isWeekday: boolean;
+};
+
+export type MacroWrapCache = {
+  dayKey: string;
+  item: CachedFeedItem;
 };
 
 type SourceReadStatsBucket = {
@@ -61,6 +74,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "hn", name: "Hacker News", url: "https://hnrss.org/frontpage" },
   { id: "blind", name: "Blind", url: "https://www.teamblind.com" },
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
+  { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
 ];
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -79,6 +93,32 @@ function saveJson(key: string, value: unknown): void {
   } catch {
     /* ignore */
   }
+}
+
+function usEasternDateParts(at: Date): { year: string; month: string; day: string; weekday: string } {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "long",
+  });
+  const parts = fmt.formatToParts(at);
+  const pick = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+  return {
+    year: pick("year"),
+    month: pick("month"),
+    day: pick("day"),
+    weekday: pick("weekday"),
+  };
+}
+
+export function getUsEasternDayContext(at: Date = new Date()): DayContext {
+  const p = usEasternDateParts(at);
+  const dayKey = `${p.year}-${p.month}-${p.day}`;
+  const weekdayName = p.weekday || "Weekday";
+  const isWeekday = weekdayName !== "Saturday" && weekdayName !== "Sunday";
+  return { dayKey, weekdayName, isWeekday };
 }
 
 function todayKey(d: Date): string {
@@ -158,6 +198,13 @@ export function loadSources(): RssSource[] {
         id: "reddit-experienceddevs",
         name: "Reddit/ExperiencedDevs",
         url: "https://www.reddit.com/r/ExperiencedDevs/",
+      });
+    }
+    if (!stored.some((s) => s.id === MACRO_WRAP_SOURCE_ID)) {
+      missing.push({
+        id: MACRO_WRAP_SOURCE_ID,
+        name: "Daily Macro Market Wrap",
+        url: "https://flow.local/macro-market-wrap",
       });
     }
     if (missing.length > 0) {
@@ -267,4 +314,17 @@ export function loadReadStatsBySource(sourceIds: string[]): Record<string, Sourc
 
 export function clearReadStats(): void {
   saveReadStatsStore(createEmptyReadStats());
+}
+
+export function loadMacroWrapCache(): MacroWrapCache | null {
+  const cached = loadJson<MacroWrapCache | null>(MACRO_WRAP_CACHE_KEY, null);
+  if (!cached || typeof cached !== "object") return null;
+  if (typeof cached.dayKey !== "string" || !cached.dayKey.trim()) return null;
+  if (!cached.item || typeof cached.item !== "object") return null;
+  if (typeof cached.item.id !== "string" || typeof cached.item.title !== "string") return null;
+  return cached;
+}
+
+export function saveMacroWrapCache(cache: MacroWrapCache): void {
+  saveJson(MACRO_WRAP_CACHE_KEY, cache);
 }

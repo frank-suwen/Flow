@@ -56,6 +56,27 @@ export async function fetchSummarize(
   return res.json() as Promise<SummarizeResponse>;
 }
 
+export type MacroWrapResponse = {
+  title: string;
+  content: string;
+  generatedAt: string;
+  model?: string;
+};
+
+export async function fetchMacroWrap(dayKey: string, weekdayName: string): Promise<MacroWrapResponse> {
+  const endpoint = `${getApiBase()}/api/ai/macro-wrap`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dayKey, weekdayName }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<MacroWrapResponse>;
+}
+
 export type Comment = {
   body: string;
   author: string;
