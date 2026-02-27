@@ -3,7 +3,7 @@
 // Body: { dayKey?: string, weekdayName?: string }
 // Returns: { title: string, content: string, generatedAt: string, model: string }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash-lite"] as const;
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 declare const process: { env: Record<string, string | undefined> };
 const MAX_MODEL_ATTEMPTS = 2;

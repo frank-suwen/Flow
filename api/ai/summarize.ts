@@ -4,7 +4,7 @@
 // When content is empty or metadata-only (e.g. HN "Article URL: ...") and url is provided, fetches the article and summarizes it.
 // Returns: { summary: string }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash-lite"] as const;
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_ARTICLE_CHARS = 30_000;
