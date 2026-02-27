@@ -129,19 +129,41 @@ export default function App() {
             });
             continue;
           }
-          const wrapped = await fetchMacroWrap(day.dayKey, day.weekdayName);
-          const item: FeedItem = {
-            id: `macro-wrap-${day.dayKey}`,
-            title: wrapped.title,
-            link: `https://flow.local/macro-market-wrap/${day.dayKey}`,
-            publishedAt: wrapped.generatedAt,
-            description: wrapped.content,
-          };
-          saveMacroWrapCache({
-            dayKey: day.dayKey,
-            item: { ...item, sourceName: src.name, sourceId: src.id },
-          });
-          results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
+          try {
+            const wrapped = await fetchMacroWrap(day.dayKey, day.weekdayName);
+            const item: FeedItem = {
+              id: `macro-wrap-${day.dayKey}`,
+              title: wrapped.title,
+              link: `https://flow.local/macro-market-wrap/${day.dayKey}`,
+              publishedAt: wrapped.generatedAt,
+              description: wrapped.content,
+            };
+            saveMacroWrapCache({
+              dayKey: day.dayKey,
+              item: { ...item, sourceName: src.name, sourceId: src.id },
+            });
+            results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
+          } catch (err) {
+            if (cached) {
+              results.push({
+                sourceId: src.id,
+                sourceName: src.name,
+                items: [{
+                  id: cached.item.id,
+                  title: `${cached.item.title} (cached)`,
+                  link: cached.item.link,
+                  publishedAt: cached.item.publishedAt,
+                  description: cached.item.description,
+                }],
+              });
+              setPerSourceErrors((prev) => ({
+                ...prev,
+                [src.id]: "Macro wrap generation is temporarily unavailable. Showing last cached wrap.",
+              }));
+              continue;
+            }
+            throw err;
+          }
           continue;
         }
         const data = await fetchFeed(src.url);

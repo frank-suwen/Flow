@@ -6,6 +6,7 @@
 const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash-lite"] as const;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 declare const process: { env: Record<string, string | undefined> };
+const MAX_MODEL_ATTEMPTS = 2;
 
 function looksLikeQuotaError(status: number, details: string): boolean {
   if (status === 429) return true;
@@ -153,54 +154,81 @@ export async function POST(request: Request): Promise<Response> {
     ].join("\n");
 
     const errors: string[] = [];
+    let allFailuresAreQuota = true;
     for (const model of GEMINI_MODELS) {
-      const url = `${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 900, temperature: 0.4 },
-        }),
-      });
-
-      if (!res.ok) {
-        const errText = await res.text();
-        const details = errText.slice(0, 500);
-        errors.push(`${model}: ${details}`);
-        if (looksLikeQuotaError(res.status, details)) continue;
-        return new Response(JSON.stringify({ error: "Gemini API error", details }), {
-          status: 502,
+      for (let attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
+        const url = `${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: "POST",
           headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              maxOutputTokens: 900,
+              // Retry with slightly lower temperature to reduce malformed/empty JSON.
+              temperature: attempt === 1 ? 0.4 : 0.2,
+            },
+          }),
         });
-      }
 
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const raw = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
-      const structured = parseStructured(raw);
-      const content = structured ? renderStructuredHtml(structured) : "";
-      if (!content) {
-        errors.push(`${model}: Empty response from Gemini`);
-        continue;
-      }
+        if (!res.ok) {
+          const errText = await res.text();
+          const details = errText.slice(0, 500);
+          errors.push(`${model} (attempt ${attempt}): ${details}`);
+          if (looksLikeQuotaError(res.status, details)) break;
+          allFailuresAreQuota = false;
+          return new Response(JSON.stringify({ error: "Gemini API error", details }), {
+            status: 502,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
 
-      const generatedAt = new Date().toISOString();
-      const title = `Daily Macro Market Wrap (${dayKey})`;
-      return new Response(JSON.stringify({ title, content, generatedAt, model }), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "private, no-store",
-        },
-      });
+        const data = (await res.json()) as {
+          candidates?: Array<{
+            finishReason?: string;
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+          promptFeedback?: { blockReason?: string };
+        };
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
+        const structured = parseStructured(raw);
+        const content = structured ? renderStructuredHtml(structured) : "";
+        if (content) {
+          const generatedAt = new Date().toISOString();
+          const title = `Daily Macro Market Wrap (${dayKey})`;
+          return new Response(JSON.stringify({ title, content, generatedAt, model }), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "private, no-store",
+            },
+          });
+        }
+
+        allFailuresAreQuota = false;
+        const blockReason = data.promptFeedback?.blockReason ?? "";
+        const finishReason = data.candidates?.[0]?.finishReason ?? "";
+        const reason = [blockReason, finishReason].filter(Boolean).join(", ");
+        errors.push(
+          `${model} (attempt ${attempt}): Empty or invalid JSON output${reason ? ` (${reason})` : ""}`
+        );
+      }
+    }
+
+    if (allFailuresAreQuota && errors.length > 0) {
+      return new Response(
+        JSON.stringify({
+          error: "Daily Macro Market Wrap is temporarily unavailable due to Gemini quota limits.",
+          details: "Please try again later.",
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } }
+      );
     }
 
     return new Response(
       JSON.stringify({
         error: "Gemini API error",
-        details: errors.join(" | ").slice(0, 1000) || "All configured models failed",
+        details: "Could not generate Daily Macro Market Wrap right now. Please retry later.",
       }),
       { status: 502, headers: { "Content-Type": "application/json" } }
     );
