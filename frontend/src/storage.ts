@@ -9,8 +9,11 @@ const READ_STATS_KEY = "rss_read_stats_v1";
 const MACRO_WRAP_CACHE_KEY = "rss_macro_wrap_cache_v1";
 const DAILY_QUESTION_CACHE_KEY = "rss_daily_question_cache_v1";
 const DAILY_QUESTION_HISTORY_KEY = "rss_daily_question_history_v1";
+const IMPROVED_ANSWER_CACHE_KEY = "rss_improved_answer_cache_v1";
 const READ_ITEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const READ_ITEM_MAX = 5000;
+const IMPROVED_ANSWER_TTL_MS = 12 * 60 * 60 * 1000;
+const IMPROVED_ANSWER_MAX = 50;
 const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
 
@@ -55,6 +58,11 @@ export type DailyQuestionCache = {
 export type DailyQuestionHistoryEntry = {
   shownCount: number;
   lastShownAt?: string;
+};
+
+type ImprovedAnswerCacheEntry = {
+  answer: string;
+  cachedAt: string;
 };
 
 type SourceReadStatsBucket = {
@@ -392,4 +400,50 @@ export function markDailyQuestionShown(questionId: string, atIso: string = new D
     lastShownAt: atIso,
   };
   saveDailyQuestionHistory(history);
+}
+
+function loadImprovedAnswerStore(): Record<string, ImprovedAnswerCacheEntry> {
+  const raw = loadJson<Record<string, ImprovedAnswerCacheEntry> | null>(IMPROVED_ANSWER_CACHE_KEY, null);
+  if (!raw || typeof raw !== "object") return {};
+  const now = Date.now();
+  const out: Record<string, ImprovedAnswerCacheEntry> = {};
+  for (const [itemId, entry] of Object.entries(raw)) {
+    if (!itemId || !entry || typeof entry !== "object") continue;
+    const answer = typeof entry.answer === "string" ? entry.answer.trim() : "";
+    const cachedAt = typeof entry.cachedAt === "string" ? entry.cachedAt : "";
+    const ts = new Date(cachedAt).getTime();
+    if (!answer || !cachedAt || !Number.isFinite(ts)) continue;
+    if (now - ts > IMPROVED_ANSWER_TTL_MS) continue;
+    out[itemId] = { answer, cachedAt };
+  }
+  return out;
+}
+
+function saveImprovedAnswerStore(store: Record<string, ImprovedAnswerCacheEntry>): void {
+  const sorted = Object.entries(store)
+    .sort((a, b) => new Date(b[1].cachedAt).getTime() - new Date(a[1].cachedAt).getTime())
+    .slice(0, IMPROVED_ANSWER_MAX);
+  saveJson(IMPROVED_ANSWER_CACHE_KEY, Object.fromEntries(sorted));
+}
+
+export function loadImprovedAnswerCache(itemId: string): string | null {
+  const id = itemId.trim();
+  if (!id) return null;
+  const store = loadImprovedAnswerStore();
+  const hit = store[id];
+  // Write back normalized/cleaned store (also drops expired entries).
+  saveImprovedAnswerStore(store);
+  return hit?.answer ?? null;
+}
+
+export function saveImprovedAnswerCache(itemId: string, answer: string): void {
+  const id = itemId.trim();
+  const text = answer.trim();
+  if (!id || !text) return;
+  const store = loadImprovedAnswerStore();
+  store[id] = {
+    answer: text,
+    cachedAt: new Date().toISOString(),
+  };
+  saveImprovedAnswerStore(store);
 }

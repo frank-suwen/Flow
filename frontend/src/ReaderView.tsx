@@ -14,6 +14,7 @@ import {
   isRedditPostUrl,
   type CommentThread,
 } from "./api";
+import { loadImprovedAnswerCache, saveImprovedAnswerCache } from "./storage";
 import "./ReaderView.css";
 
 type Props = {
@@ -104,7 +105,13 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
     setSummaryError(null);
     setDailyAnswerVisible(false);
     setImprovedAnswer(null);
+    setImprovedLoading(false);
     setImprovedError(null);
+
+    if (item.sourceId === "daily-interview-question") {
+      const cached = loadImprovedAnswerCache(item.id);
+      if (cached) setImprovedAnswer(cached);
+    }
   }, [item.id]);
 
   useEffect(() => {
@@ -279,6 +286,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
                       fetchImprovedAnswer(dailyFields.question, dailyFields.referenceAnswer)
                         .then((res) => {
                           setImprovedAnswer(res.answer);
+                          saveImprovedAnswerCache(item.id, res.answer);
                           setImprovedLoading(false);
                         })
                         .catch((err) => {
