@@ -65,14 +65,17 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const [summary, setSummary] = useState<string | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [dailyAnswerVisible, setDailyAnswerVisible] = useState(false);
 
   const isReddit = isRedditPostUrl(item.link);
+  const isDailyQuestion = item.sourceId === "daily-interview-question";
   const hnCommentId = getHnCommentItemId(item.description);
   const isHackerNews = item.sourceName === "Hacker News" && hnCommentId != null;
 
   useEffect(() => {
     setSummary(null);
     setSummaryError(null);
+    setDailyAnswerVisible(false);
   }, [item.id]);
 
   useEffect(() => {
@@ -151,14 +154,36 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
     : "";
   const hasContent = rawDescription.trim().length > 0;
   const isHtml = hasContent && looksLikeHtml(rawDescription);
+  const referenceMarker = /<hr>\s*<h3>\s*Reference Answer\s*<\/h3>/i;
+  const markerMatch = isDailyQuestion && isHtml ? rawDescription.match(referenceMarker) : null;
+  const hasDailyReferenceSection =
+    Boolean(markerMatch?.index != null) &&
+    (markerMatch?.index ?? -1) >= 0 &&
+    (markerMatch?.index ?? -1) < rawDescription.length;
+  const visibleRawDescription =
+    hasDailyReferenceSection && markerMatch?.index != null
+      ? rawDescription.slice(0, markerMatch.index)
+      : rawDescription;
+  const revealedRawDescription =
+    hasDailyReferenceSection && markerMatch?.index != null
+      ? rawDescription.slice(markerMatch.index)
+      : rawDescription;
+
   const sanitized = hasContent && isHtml
-    ? DOMPurify.sanitize(rawDescription, {
-        ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img"],
+    ? DOMPurify.sanitize(visibleRawDescription, {
+        ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img", "hr"],
         ALLOWED_ATTR: ["href", "src", "alt"],
       })
     : hasContent
-      ? rawDescription.replace(/\n/g, "<br>")
+      ? visibleRawDescription.replace(/\n/g, "<br>")
       : "";
+
+  const fullSanitized = hasContent && isHtml
+    ? DOMPurify.sanitize(revealedRawDescription, {
+        ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img", "hr"],
+        ALLOWED_ATTR: ["href", "src", "alt"],
+      })
+    : sanitized;
 
   return (
     <div className="reader">
@@ -194,38 +219,57 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
               dangerouslySetInnerHTML={{ __html: sanitized }}
             />
             <div className="reader-summarize-wrap">
-              <button
-                type="button"
-                className="reader-summarize-btn"
-                onClick={() => {
-                  setSummaryError(null);
-                  setSummary(null);
-                  setSummaryLoading(true);
-                  fetchSummarize(item.title, rawDescription, item.link)
-                    .then((res) => {
-                      setSummary(res.summary);
-                      setSummaryLoading(false);
-                    })
-                    .catch((err) => {
-                      setSummaryError(err instanceof Error ? err.message : "Could not summarize");
-                      setSummaryLoading(false);
-                    });
-                }}
-                disabled={summaryLoading}
-                aria-busy={summaryLoading}
-              >
-                {summaryLoading ? "Summarizing…" : "Summarize"}
-              </button>
-              {summaryError && (
-                <p className="reader-summarize-error" role="alert">
-                  {summaryError}
-                </p>
-              )}
-              {summary && !summaryLoading && (
-                <div className="reader-summary" aria-label="AI summary">
-                  <h3 className="reader-summary-title">Summary</h3>
-                  <p className="reader-summary-text">{summary}</p>
-                </div>
+              {isDailyQuestion && hasDailyReferenceSection ? (
+                !dailyAnswerVisible ? (
+                  <button
+                    type="button"
+                    className="reader-summarize-btn"
+                    onClick={() => setDailyAnswerVisible(true)}
+                  >
+                    Show reference answer
+                  </button>
+                ) : (
+                  <div
+                    className="reader-content"
+                    dangerouslySetInnerHTML={{ __html: fullSanitized }}
+                  />
+                )
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="reader-summarize-btn"
+                    onClick={() => {
+                      setSummaryError(null);
+                      setSummary(null);
+                      setSummaryLoading(true);
+                      fetchSummarize(item.title, rawDescription, item.link)
+                        .then((res) => {
+                          setSummary(res.summary);
+                          setSummaryLoading(false);
+                        })
+                        .catch((err) => {
+                          setSummaryError(err instanceof Error ? err.message : "Could not summarize");
+                          setSummaryLoading(false);
+                        });
+                    }}
+                    disabled={summaryLoading}
+                    aria-busy={summaryLoading}
+                  >
+                    {summaryLoading ? "Summarizing…" : "Summarize"}
+                  </button>
+                  {summaryError && (
+                    <p className="reader-summarize-error" role="alert">
+                      {summaryError}
+                    </p>
+                  )}
+                  {summary && !summaryLoading && (
+                    <div className="reader-summary" aria-label="AI summary">
+                      <h3 className="reader-summary-title">Summary</h3>
+                      <p className="reader-summary-text">{summary}</p>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </>
