@@ -77,6 +77,38 @@ export async function fetchMacroWrap(dayKey: string, weekdayName: string): Promi
   return res.json() as Promise<MacroWrapResponse>;
 }
 
+export type DailyQuestionHistoryEntry = {
+  shownCount: number;
+  lastShownAt?: string;
+};
+
+export type DailyQuestionResponse = {
+  id: string;
+  title: string;
+  category: string;
+  question: string;
+  referenceAnswer: string;
+  generatedAt: string;
+};
+
+export async function fetchDailyQuestion(
+  dayKey: string,
+  weekdayName: string,
+  history: Record<string, DailyQuestionHistoryEntry>
+): Promise<DailyQuestionResponse> {
+  const endpoint = `${getApiBase()}/api/ai/daily-question`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dayKey, weekdayName, history }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<DailyQuestionResponse>;
+}
+
 export type Comment = {
   body: string;
   author: string;

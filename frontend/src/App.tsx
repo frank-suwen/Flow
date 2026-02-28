@@ -2,11 +2,15 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { FeedItem } from "./api";
-import { fetchFeed, fetchMacroWrap } from "./api";
+import { fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
 import {
   clearReadStats,
   getUsEasternDayContext,
+  loadDailyQuestionCache,
+  loadDailyQuestionHistory,
   loadMacroWrapCache,
+  markDailyQuestionShown,
+  saveDailyQuestionCache,
   saveMacroWrapCache,
   recordItemRead,
   loadReadStatsBySource,
@@ -31,6 +35,16 @@ export type MergedItem = FeedItem & { sourceName: string; sourceId: string };
 /** Max feed items to show and cache; must match storage limit so display is consistent after refresh. */
 const MAX_FEED_ITEMS = 25;
 const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
+const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 function mergeAndSort(
   results: { sourceId: string; sourceName: string; items: FeedItem[] }[],
@@ -164,6 +178,51 @@ export default function App() {
             }
             throw err;
           }
+          continue;
+        }
+        if (src.id === DAILY_QUESTION_SOURCE_ID) {
+          const day = getUsEasternDayContext();
+          const cached = loadDailyQuestionCache();
+          if (cached && cached.dayKey === day.dayKey) {
+            results.push({
+              sourceId: src.id,
+              sourceName: src.name,
+              items: [{
+                id: cached.item.id,
+                title: cached.item.title,
+                link: cached.item.link,
+                publishedAt: cached.item.publishedAt,
+                description: cached.item.description,
+              }],
+            });
+            continue;
+          }
+
+          const history = loadDailyQuestionHistory();
+          const q = await fetchDailyQuestion(day.dayKey, day.weekdayName, history);
+          const description = [
+            `<p><strong>Category:</strong> ${escapeHtml(q.category)}</p>`,
+            "<hr>",
+            "<h3>Question</h3>",
+            `<p>${escapeHtml(q.question)}</p>`,
+            "<hr>",
+            "<h3>Reference Answer</h3>",
+            `<p>${escapeHtml(q.referenceAnswer)}</p>`,
+          ].join("\n");
+          const item: FeedItem = {
+            id: `daily-question-${day.dayKey}`,
+            title: q.title,
+            link: `https://flow.local/daily-interview-question/${day.dayKey}`,
+            publishedAt: q.generatedAt,
+            description,
+          };
+          saveDailyQuestionCache({
+            dayKey: day.dayKey,
+            questionId: q.id,
+            item: { ...item, sourceName: src.name, sourceId: src.id },
+          });
+          markDailyQuestionShown(q.id, q.generatedAt);
+          results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
           continue;
         }
         const data = await fetchFeed(src.url);

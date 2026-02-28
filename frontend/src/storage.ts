@@ -7,9 +7,12 @@ const CACHED_ITEMS_MAX = 25;
 const API_BASE_KEY = "rss_api_base_v1";
 const READ_STATS_KEY = "rss_read_stats_v1";
 const MACRO_WRAP_CACHE_KEY = "rss_macro_wrap_cache_v1";
+const DAILY_QUESTION_CACHE_KEY = "rss_daily_question_cache_v1";
+const DAILY_QUESTION_HISTORY_KEY = "rss_daily_question_history_v1";
 const READ_ITEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const READ_ITEM_MAX = 5000;
 const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
+const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
 
 export type RssSource = { id: string; name: string; url: string };
 
@@ -41,6 +44,17 @@ export type DayContext = {
 export type MacroWrapCache = {
   dayKey: string;
   item: CachedFeedItem;
+};
+
+export type DailyQuestionCache = {
+  dayKey: string;
+  item: CachedFeedItem;
+  questionId: string;
+};
+
+export type DailyQuestionHistoryEntry = {
+  shownCount: number;
+  lastShownAt?: string;
 };
 
 type SourceReadStatsBucket = {
@@ -75,6 +89,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "blind", name: "Blind", url: "https://www.teamblind.com" },
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
   { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
+  { id: DAILY_QUESTION_SOURCE_ID, name: "Daily Interview Question", url: "https://flow.local/daily-interview-question" },
 ];
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -207,6 +222,13 @@ export function loadSources(): RssSource[] {
         url: "https://flow.local/macro-market-wrap",
       });
     }
+    if (!stored.some((s) => s.id === DAILY_QUESTION_SOURCE_ID)) {
+      missing.push({
+        id: DAILY_QUESTION_SOURCE_ID,
+        name: "Daily Interview Question",
+        url: "https://flow.local/daily-interview-question",
+      });
+    }
     if (missing.length > 0) {
       const next = [...stored, ...missing];
       saveJson(SOURCES_KEY, next);
@@ -327,4 +349,47 @@ export function loadMacroWrapCache(): MacroWrapCache | null {
 
 export function saveMacroWrapCache(cache: MacroWrapCache): void {
   saveJson(MACRO_WRAP_CACHE_KEY, cache);
+}
+
+export function loadDailyQuestionCache(): DailyQuestionCache | null {
+  const cached = loadJson<DailyQuestionCache | null>(DAILY_QUESTION_CACHE_KEY, null);
+  if (!cached || typeof cached !== "object") return null;
+  if (typeof cached.dayKey !== "string" || !cached.dayKey.trim()) return null;
+  if (typeof cached.questionId !== "string" || !cached.questionId.trim()) return null;
+  if (!cached.item || typeof cached.item !== "object") return null;
+  if (typeof cached.item.id !== "string" || typeof cached.item.title !== "string") return null;
+  return cached;
+}
+
+export function saveDailyQuestionCache(cache: DailyQuestionCache): void {
+  saveJson(DAILY_QUESTION_CACHE_KEY, cache);
+}
+
+export function loadDailyQuestionHistory(): Record<string, DailyQuestionHistoryEntry> {
+  const raw = loadJson<Record<string, DailyQuestionHistoryEntry> | null>(DAILY_QUESTION_HISTORY_KEY, null);
+  if (!raw || typeof raw !== "object") return {};
+  const out: Record<string, DailyQuestionHistoryEntry> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!k || !v || typeof v !== "object") continue;
+    const shownCount = Number.isFinite(v.shownCount) ? Math.max(0, Math.floor(v.shownCount)) : 0;
+    const lastShownAt = typeof v.lastShownAt === "string" ? v.lastShownAt : undefined;
+    out[k] = { shownCount, lastShownAt };
+  }
+  return out;
+}
+
+export function saveDailyQuestionHistory(history: Record<string, DailyQuestionHistoryEntry>): void {
+  saveJson(DAILY_QUESTION_HISTORY_KEY, history);
+}
+
+export function markDailyQuestionShown(questionId: string, atIso: string = new Date().toISOString()): void {
+  const id = questionId.trim();
+  if (!id) return;
+  const history = loadDailyQuestionHistory();
+  const prev = history[id] ?? { shownCount: 0 };
+  history[id] = {
+    shownCount: (prev.shownCount ?? 0) + 1,
+    lastShownAt: atIso,
+  };
+  saveDailyQuestionHistory(history);
 }
