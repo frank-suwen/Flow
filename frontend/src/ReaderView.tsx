@@ -7,6 +7,7 @@ import { formatAbsolute, relativeTime } from "./App";
 import {
   fetchComments,
   fetchHnComments,
+  fetchImprovedAnswer,
   fetchRedditCommentsFromClient,
   fetchSummarize,
   getHnCommentItemId,
@@ -58,6 +59,29 @@ function stripRedditRssFooter(html: string): string {
   return cleaned.trim();
 }
 
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function stripTags(s: string): string {
+  return decodeEntities(s.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+function extractDailyQuestionFields(html: string): { question: string; referenceAnswer: string } | null {
+  const qMatch = html.match(/<h3>\s*Question\s*<\/h3>\s*<p>([\s\S]*?)<\/p>/i);
+  const aMatch = html.match(/<h3>\s*Reference Answer\s*<\/h3>\s*<p>([\s\S]*?)<\/p>/i);
+  const question = qMatch?.[1] ? stripTags(qMatch[1]) : "";
+  const referenceAnswer = aMatch?.[1] ? stripTags(aMatch[1]) : "";
+  if (!question || !referenceAnswer) return null;
+  return { question, referenceAnswer };
+}
+
 export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const [threads, setThreads] = useState<CommentThread[] | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
@@ -66,6 +90,9 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [dailyAnswerVisible, setDailyAnswerVisible] = useState(false);
+  const [improvedAnswer, setImprovedAnswer] = useState<string | null>(null);
+  const [improvedLoading, setImprovedLoading] = useState(false);
+  const [improvedError, setImprovedError] = useState<string | null>(null);
 
   const isReddit = isRedditPostUrl(item.link);
   const isDailyQuestion = item.sourceId === "daily-interview-question";
@@ -76,6 +103,8 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
     setSummary(null);
     setSummaryError(null);
     setDailyAnswerVisible(false);
+    setImprovedAnswer(null);
+    setImprovedError(null);
   }, [item.id]);
 
   useEffect(() => {
@@ -168,6 +197,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
     hasDailyReferenceSection && markerMatch?.index != null
       ? rawDescription.slice(markerMatch.index)
       : rawDescription;
+  const dailyFields = isDailyQuestion ? extractDailyQuestionFields(rawDescription) : null;
 
   const sanitized = hasContent && isHtml
     ? DOMPurify.sanitize(visibleRawDescription, {
@@ -220,20 +250,59 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
             />
             <div className="reader-summarize-wrap">
               {isDailyQuestion && hasDailyReferenceSection ? (
-                !dailyAnswerVisible ? (
+                <>
+                  {!dailyAnswerVisible ? (
+                    <button
+                      type="button"
+                      className="reader-summarize-btn"
+                      onClick={() => setDailyAnswerVisible(true)}
+                    >
+                      Show reference answer
+                    </button>
+                  ) : (
+                    <div
+                      className="reader-content"
+                      dangerouslySetInnerHTML={{ __html: fullSanitized }}
+                    />
+                  )}
                   <button
                     type="button"
                     className="reader-summarize-btn"
-                    onClick={() => setDailyAnswerVisible(true)}
+                    onClick={() => {
+                      if (!dailyFields) {
+                        setImprovedError("Could not parse question/answer payload.");
+                        return;
+                      }
+                      setImprovedError(null);
+                      setImprovedAnswer(null);
+                      setImprovedLoading(true);
+                      fetchImprovedAnswer(dailyFields.question, dailyFields.referenceAnswer)
+                        .then((res) => {
+                          setImprovedAnswer(res.answer);
+                          setImprovedLoading(false);
+                        })
+                        .catch((err) => {
+                          setImprovedError(err instanceof Error ? err.message : "Could not generate improved answer");
+                          setImprovedLoading(false);
+                        });
+                    }}
+                    disabled={improvedLoading}
+                    aria-busy={improvedLoading}
                   >
-                    Show reference answer
+                    {improvedLoading ? "Generating…" : "Generate better answer"}
                   </button>
-                ) : (
-                  <div
-                    className="reader-content"
-                    dangerouslySetInnerHTML={{ __html: fullSanitized }}
-                  />
-                )
+                  {improvedError && (
+                    <p className="reader-summarize-error" role="alert">
+                      {improvedError}
+                    </p>
+                  )}
+                  {improvedAnswer && !improvedLoading && (
+                    <div className="reader-summary" aria-label="Improved answer">
+                      <h3 className="reader-summary-title">Improved Answer</h3>
+                      <p className="reader-summary-text">{improvedAnswer}</p>
+                    </div>
+                  )}
+                </>
               ) : (
                 <>
                   <button

@@ -109,6 +109,28 @@ export async function fetchDailyQuestion(
   return res.json() as Promise<DailyQuestionResponse>;
 }
 
+export type ImproveAnswerResponse = {
+  answer: string;
+  model?: string;
+};
+
+export async function fetchImprovedAnswer(
+  question: string,
+  referenceAnswer: string
+): Promise<ImproveAnswerResponse> {
+  const endpoint = `${getApiBase()}/api/ai/improve-answer`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, referenceAnswer }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<ImproveAnswerResponse>;
+}
+
 export type Comment = {
   body: string;
   author: string;
