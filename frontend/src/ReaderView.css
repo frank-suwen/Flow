@@ -204,6 +204,45 @@
   white-space: pre-wrap;
 }
 
+.reader-summary-rich {
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.reader-summary-rich > :first-child {
+  margin-top: 0;
+}
+
+.reader-summary-rich > :last-child {
+  margin-bottom: 0;
+}
+
+.reader-summary-rich ul,
+.reader-summary-rich ol {
+  margin: 0.35rem 0 0.8rem 1.1rem;
+  padding: 0;
+}
+
+.reader-summary-rich li {
+  margin: 0.2rem 0;
+}
+
+.reader-summary-rich code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+  background: var(--bg);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+.reader-summary-rich pre {
+  margin: 0.35rem 0 0.75rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--bg);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
 .reader-comments {
   margin-top: 2rem;
   padding-top: 1.5rem;

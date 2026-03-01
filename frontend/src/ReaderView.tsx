@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import DOMPurify from "dompurify";
+import { marked } from "marked";
 import type { MergedItem } from "./App";
 import { formatAbsolute, relativeTime } from "./App";
 import {
@@ -81,6 +82,33 @@ function extractDailyQuestionFields(html: string): { question: string; reference
   const referenceAnswer = aMatch?.[1] ? stripTags(aMatch[1]) : "";
   if (!question || !referenceAnswer) return null;
   return { question, referenceAnswer };
+}
+
+function renderMarkdownToHtml(markdown: string): string {
+  const parsed = marked.parse(markdown, { gfm: true, breaks: true });
+  const html = typeof parsed === "string" ? parsed : "";
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [
+      "p",
+      "br",
+      "a",
+      "ul",
+      "ol",
+      "li",
+      "strong",
+      "em",
+      "b",
+      "i",
+      "blockquote",
+      "code",
+      "pre",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+    ],
+    ALLOWED_ATTR: ["href", "title"],
+  });
 }
 
 export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
@@ -223,6 +251,10 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
         ALLOWED_ATTR: ["href", "src", "alt"],
       })
     : sanitized;
+  const improvedAnswerHtml =
+    improvedAnswer && improvedAnswerVisible && !improvedLoading
+      ? renderMarkdownToHtml(improvedAnswer)
+      : "";
 
   return (
     <div className="reader">
@@ -319,7 +351,10 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
                   {improvedAnswer && improvedAnswerVisible && !improvedLoading && (
                     <div className="reader-summary" aria-label="Improved answer">
                       <h3 className="reader-summary-title">Improved Answer</h3>
-                      <p className="reader-summary-text">{improvedAnswer}</p>
+                      <div
+                        className="reader-summary-rich"
+                        dangerouslySetInnerHTML={{ __html: improvedAnswerHtml }}
+                      />
                     </div>
                   )}
                 </>
