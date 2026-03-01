@@ -146,6 +146,16 @@
   margin-top: 1.5rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.reader-summarize-wrap > .reader-content,
+.reader-summarize-wrap > .reader-summarize-error,
+.reader-summarize-wrap > .reader-summary {
+  width: 100%;
 }
 
 .reader-summarize-btn {
