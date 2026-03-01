@@ -183,7 +183,7 @@ export default function App() {
         if (src.id === DAILY_QUESTION_SOURCE_ID) {
           const day = getUsEasternDayContext();
           const cached = loadDailyQuestionCache();
-          if (cached && cached.dayKey === day.dayKey) {
+          if (cached && cached.dayKey === day.slotKey) {
             results.push({
               sourceId: src.id,
               sourceName: src.name,
@@ -199,7 +199,7 @@ export default function App() {
           }
 
           const history = loadDailyQuestionHistory();
-          const q = await fetchDailyQuestion(day.dayKey, day.weekdayName, history);
+          const q = await fetchDailyQuestion(day.slotKey, day.weekdayName, history);
           const description = [
             `<p><strong>Category:</strong> ${escapeHtml(q.category)}</p>`,
             "<hr>",
@@ -210,14 +210,14 @@ export default function App() {
             `<p>${escapeHtml(q.referenceAnswer)}</p>`,
           ].join("\n");
           const item: FeedItem = {
-            id: `daily-question-${day.dayKey}`,
+            id: `daily-question-${day.slotKey}`,
             title: q.title,
-            link: `https://flow.local/daily-interview-question/${day.dayKey}`,
+            link: `https://flow.local/daily-interview-question/${day.slotKey}`,
             publishedAt: q.generatedAt,
             description,
           };
           saveDailyQuestionCache({
-            dayKey: day.dayKey,
+            dayKey: day.slotKey,
             questionId: q.id,
             item: { ...item, sourceName: src.name, sourceId: src.id },
           });

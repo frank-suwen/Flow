@@ -40,6 +40,7 @@ export type SourceReadStats = {
 
 export type DayContext = {
   dayKey: string;
+  slotKey: string;
   weekdayName: string;
   isWeekday: boolean;
 };
@@ -118,13 +119,21 @@ function saveJson(key: string, value: unknown): void {
   }
 }
 
-function usEasternDateParts(at: Date): { year: string; month: string; day: string; weekday: string } {
+function usEasternDateParts(at: Date): {
+  year: string;
+  month: string;
+  day: string;
+  weekday: string;
+  hour24: string;
+} {
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     weekday: "long",
+    hour: "2-digit",
+    hourCycle: "h23",
   });
   const parts = fmt.formatToParts(at);
   const pick = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
@@ -133,15 +142,19 @@ function usEasternDateParts(at: Date): { year: string; month: string; day: strin
     month: pick("month"),
     day: pick("day"),
     weekday: pick("weekday"),
+    hour24: pick("hour"),
   };
 }
 
 export function getUsEasternDayContext(at: Date = new Date()): DayContext {
   const p = usEasternDateParts(at);
   const dayKey = `${p.year}-${p.month}-${p.day}`;
+  const hour = Number.parseInt(p.hour24, 10);
+  const slot = Number.isFinite(hour) && hour >= 12 ? "PM" : "AM";
+  const slotKey = `${dayKey}-${slot}`;
   const weekdayName = p.weekday || "Weekday";
   const isWeekday = weekdayName !== "Saturday" && weekdayName !== "Sunday";
-  return { dayKey, weekdayName, isWeekday };
+  return { dayKey, slotKey, weekdayName, isWeekday };
 }
 
 function todayKey(d: Date): string {

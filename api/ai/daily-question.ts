@@ -1,6 +1,7 @@
 // FILE: api/ai/daily-question.ts
 // POST /api/ai/daily-question
 // Body: { dayKey?: string, weekdayName?: string, history?: Record<string, { shownCount?: number; lastShownAt?: string }> }
+// Note: dayKey is treated as a cadence key and may be date-only (YYYY-MM-DD) or slot-based (e.g. YYYY-MM-DD-AM/PM).
 // Returns: { id, title, category, question, referenceAnswer, generatedAt }
 
 import { createHash } from "crypto";
@@ -181,7 +182,9 @@ export async function POST(request: Request): Promise<Response> {
       body = {};
     }
 
-    const dayKey = typeof body.dayKey === "string" && body.dayKey.trim() ? body.dayKey.trim() : "today";
+    // Keep "dayKey" field name for backward compatibility; clients may send either daily or 12-hour slot keys.
+    const cadenceKey =
+      typeof body.dayKey === "string" && body.dayKey.trim() ? body.dayKey.trim() : "today";
     const history = body.history && typeof body.history === "object" ? body.history : {};
 
     const questions = loadQuestionsFromCsv();
@@ -192,7 +195,7 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    const q = pickQuestion(questions, history, dayKey);
+    const q = pickQuestion(questions, history, cadenceKey);
     const title = `Daily Interview Question - ${q.category}`;
     return new Response(
       JSON.stringify({
