@@ -92,6 +92,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [dailyAnswerVisible, setDailyAnswerVisible] = useState(false);
   const [improvedAnswer, setImprovedAnswer] = useState<string | null>(null);
+  const [improvedAnswerVisible, setImprovedAnswerVisible] = useState(false);
   const [improvedLoading, setImprovedLoading] = useState(false);
   const [improvedError, setImprovedError] = useState<string | null>(null);
 
@@ -105,6 +106,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
     setSummaryError(null);
     setDailyAnswerVisible(false);
     setImprovedAnswer(null);
+    setImprovedAnswerVisible(false);
     setImprovedLoading(false);
     setImprovedError(null);
 
@@ -276,16 +278,22 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
                     type="button"
                     className="reader-summarize-btn"
                     onClick={() => {
+                      if (improvedAnswer && !improvedAnswerVisible) {
+                        setImprovedAnswerVisible(true);
+                        return;
+                      }
                       if (!dailyFields) {
                         setImprovedError("Could not parse question/answer payload.");
                         return;
                       }
                       setImprovedError(null);
                       setImprovedAnswer(null);
+                      setImprovedAnswerVisible(false);
                       setImprovedLoading(true);
                       fetchImprovedAnswer(dailyFields.question, dailyFields.referenceAnswer)
                         .then((res) => {
                           setImprovedAnswer(res.answer);
+                          setImprovedAnswerVisible(true);
                           saveImprovedAnswerCache(item.id, res.answer);
                           setImprovedLoading(false);
                         })
@@ -297,14 +305,18 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
                     disabled={improvedLoading}
                     aria-busy={improvedLoading}
                   >
-                    {improvedLoading ? "Generating…" : "Generate better answer"}
+                    {improvedLoading
+                      ? "Generating…"
+                      : improvedAnswer && !improvedAnswerVisible
+                        ? "Show better answer"
+                        : "Generate better answer"}
                   </button>
                   {improvedError && (
                     <p className="reader-summarize-error" role="alert">
                       {improvedError}
                     </p>
                   )}
-                  {improvedAnswer && !improvedLoading && (
+                  {improvedAnswer && improvedAnswerVisible && !improvedLoading && (
                     <div className="reader-summary" aria-label="Improved answer">
                       <h3 className="reader-summary-title">Improved Answer</h3>
                       <p className="reader-summary-text">{improvedAnswer}</p>
