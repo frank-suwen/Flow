@@ -56,6 +56,44 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function normalizeBulletItems(raw: string): string[] {
+  const text = raw
+    .replace(/&bull;|&#8226;|&#x2022;/gi, "•")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text.includes("•")) return [];
+  const parts = text
+    .split(/\s*•\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return [];
+  return parts;
+}
+
+function normalizeRedditRssDescription(html: string | undefined): string | undefined {
+  if (!html) return html;
+  if (/<(ul|ol|li)\b/i.test(html)) return html;
+  // Reddit RSS sometimes wraps bullets into a single code block; convert to semantic list for better rendering.
+  return html.replace(/<pre>\s*<code>([\s\S]*?)<\/code>\s*<\/pre>/gi, (full, inner) => {
+    const items = normalizeBulletItems(String(inner ?? ""));
+    if (items.length === 0) return full;
+    const list = items.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+    return `<ul>${list}</ul>`;
+  });
+}
+
 async function fetchReddit(sourceUrl: string): Promise<FetchResponse> {
   const url = normalizeRedditUrl(sourceUrl);
   const res = await fetch(url, { headers: REDDIT_HEADERS });
@@ -435,10 +473,11 @@ async function fetchRedditRss(sourceUrl: string): Promise<FetchResponse> {
     const link = item.link ?? item.enclosure?.url ?? sourceUrl;
     const publishedAt = toISO8601(item.pubDate ?? item.isoDate);
     const id = stableId(sourceUrl, link, item.guid ?? item.id);
-    const description =
+    const rawDescription =
       (item.content && String(item.content).trim()) ||
       (item.contentSnippet && String(item.contentSnippet).trim()) ||
       undefined;
+    const description = normalizeRedditRssDescription(rawDescription);
     const commentCount = parseCommentCountFromItem(item);
     return {
       id,
