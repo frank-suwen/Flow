@@ -105,6 +105,9 @@ export default function App() {
   const [viewingItem, setViewingItem] = useState<MergedItem | null>(null);
   const listScrollPositionRef = useRef(0);
   const lastViewedItemIdRef = useRef<string | null>(null);
+  const readerExternalReturnPendingRef = useRef(false);
+  const readerScrollPositionRef = useRef(0);
+  const readerRestoreTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const setHiddenIds = useCallback((next: Set<string>) => {
     setHiddenIdsState(next);
@@ -247,6 +250,9 @@ export default function App() {
   }, [hiddenIds, setHiddenIds]);
 
   const onOpenOriginal = useCallback((url: string) => {
+    const y = window.scrollY;
+    readerScrollPositionRef.current = y < 24 ? 0 : y;
+    readerExternalReturnPendingRef.current = true;
     window.open(url, "_blank", "noopener,noreferrer");
   }, []);
 
@@ -342,6 +348,55 @@ export default function App() {
         window.scrollTo(0, 0);
       });
     }
+  }, [viewingItem]);
+
+  useEffect(() => {
+    const clearReaderRestoreTimers = () => {
+      readerRestoreTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+      readerRestoreTimeoutsRef.current = [];
+    };
+
+    const restoreReaderScrollIfNeeded = () => {
+      if (!readerExternalReturnPendingRef.current) return;
+      if (viewingItem == null) return;
+      readerExternalReturnPendingRef.current = false;
+      clearReaderRestoreTimers();
+      const savedPos = readerScrollPositionRef.current;
+      const restore = () => {
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        const clampedPos = Math.min(savedPos, Math.max(0, maxScroll));
+        window.scrollTo({ top: clampedPos, left: 0, behavior: "auto" });
+      };
+      const delays = [0, 120, 260, 420];
+      delays.forEach((ms) => {
+        const id = window.setTimeout(restore, ms);
+        readerRestoreTimeoutsRef.current.push(id);
+      });
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      restoreReaderScrollIfNeeded();
+    };
+    const onPageShow = () => {
+      restoreReaderScrollIfNeeded();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pageshow", onPageShow);
+
+    // If reader is closed, drop pending restore state to avoid stale jumps later.
+    if (viewingItem == null) {
+      readerExternalReturnPendingRef.current = false;
+      readerScrollPositionRef.current = 0;
+      clearReaderRestoreTimers();
+    }
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pageshow", onPageShow);
+      clearReaderRestoreTimers();
+    };
   }, [viewingItem]);
 
   return (
