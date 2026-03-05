@@ -1,6 +1,6 @@
 // FILE: frontend/src/ReaderView.tsx
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import type { MergedItem } from "./App";
@@ -115,6 +115,9 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const [threads, setThreads] = useState<CommentThread[] | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [commentsRefreshTick, setCommentsRefreshTick] = useState(0);
+  const [commentsRefreshedAt, setCommentsRefreshedAt] = useState<number | null>(null);
+  const [showCommentsCacheHint, setShowCommentsCacheHint] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
@@ -128,6 +131,24 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
   const isDailyQuestion = item.sourceId === "daily-interview-question";
   const hnCommentId = getHnCommentItemId(item.description);
   const isHackerNews = item.sourceName === "Hacker News" && hnCommentId != null;
+  const canRefreshComments = isReddit || isHackerNews;
+
+  const refreshComments = useCallback(() => {
+    const now = Date.now();
+    setShowCommentsCacheHint(
+      commentsRefreshedAt != null && now - commentsRefreshedAt < 2 * 60 * 1000
+    );
+    setCommentsRefreshedAt(now);
+    setCommentsRefreshTick((n) => n + 1);
+  }, [commentsRefreshedAt]);
+
+  useEffect(() => {
+    if (!commentsRefreshedAt) return;
+    const timer = window.setTimeout(() => {
+      setCommentsRefreshedAt(null);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [commentsRefreshedAt]);
 
   useEffect(() => {
     setSummary(null);
@@ -210,7 +231,7 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
         cancelled = true;
       };
     }
-  }, [isReddit, isHackerNews, hnCommentId, item.link]);
+  }, [isReddit, isHackerNews, hnCommentId, item.link, commentsRefreshTick]);
 
   // Strip Reddit RSS footer and unescape \- so list bullets show as -
   const rawDescription = item.description
@@ -411,7 +432,32 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
         )}
         {(isReddit || isHackerNews) && (
           <section className="reader-comments" aria-label="Top comments">
-            <h2 className="reader-comments-title">Top comments</h2>
+            <div className="reader-comments-head">
+              <h2 className="reader-comments-title">Top comments</h2>
+              {canRefreshComments && (
+                <button
+                  type="button"
+                  className="reader-comments-refresh"
+                  onClick={refreshComments}
+                  disabled={commentsLoading}
+                  aria-busy={commentsLoading}
+                >
+                  {commentsLoading ? "Refreshing…" : "Refresh comments"}
+                </button>
+              )}
+            </div>
+            {(showCommentsCacheHint || commentsRefreshedAt) && (
+              <p className="reader-comments-note">
+                {showCommentsCacheHint
+                  ? "Comments are cached for up to 2 minutes, so refresh may show the same result during that window."
+                  : ""}
+                {commentsRefreshedAt
+                  ? showCommentsCacheHint
+                    ? " Refreshed just now."
+                    : "Refreshed just now."
+                  : ""}
+              </p>
+            )}
             {commentsLoading && <p className="reader-comments-loading">Loading comments…</p>}
             {commentsError && !commentsLoading && (
               <div className="reader-comments-error">
@@ -436,7 +482,9 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
               </div>
             )}
             {!commentsLoading && !commentsError && threads && threads.length === 0 && (
-              <p className="reader-comments-empty">No comments yet.</p>
+              <p className="reader-comments-empty">
+                No comments yet, or cache still shows the previous state. Try again in ~2 minutes.
+              </p>
             )}
             {!commentsLoading && threads && threads.length > 0 && (() => {
               const hasNestedReplies = threads.some(
