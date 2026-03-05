@@ -394,6 +394,35 @@
   word-break: break-word;
 }
 
+.reader-comment-body ul,
+.reader-comment-body ol {
+  margin: 0.5rem 0 0.5rem 1.25rem;
+  padding: 0;
+}
+
+.reader-comment-body li {
+  margin: 0.2rem 0;
+}
+
+.reader-comment-body code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.88em;
+}
+
+.reader-comment-body pre {
+  overflow-x: auto;
+  margin: 0.6rem 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.reader-comment-body pre code {
+  font-size: 0.84rem;
+  white-space: pre;
+}
+
 .reader-comment-body br {
   display: block;
   content: "";

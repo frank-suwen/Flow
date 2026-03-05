@@ -39,7 +39,7 @@ function sanitizeCommentBody(body: string): string {
   const unescaped = unescapeRedditHyphens(body);
   const withBr = unescaped.replace(/\n/g, "<br>");
   return DOMPurify.sanitize(withBr, {
-    ALLOWED_TAGS: ["br", "p", "strong", "em", "a", "code", "blockquote"],
+    ALLOWED_TAGS: ["br", "p", "strong", "em", "a", "code", "pre", "blockquote", "ul", "ol", "li"],
     ALLOWED_ATTR: ["href"],
   });
 }
