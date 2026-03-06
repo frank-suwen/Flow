@@ -5,6 +5,7 @@ import type { FeedItem } from "./api";
 import { fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
 import {
   clearReadStats,
+  getMacroWrapCadenceContext,
   getUsEasternDayContext,
   loadDailyQuestionCache,
   loadDailyQuestionHistory,
@@ -129,10 +130,10 @@ export default function App() {
     for (const src of sources) {
       try {
         if (src.id === MACRO_WRAP_SOURCE_ID) {
-          const day = getUsEasternDayContext();
-          if (!day.isWeekday) continue;
+          const macro = getMacroWrapCadenceContext();
+          if (!macro.isWeekday) continue;
           const cached = loadMacroWrapCache();
-          if (cached && cached.dayKey === day.dayKey) {
+          if (cached && cached.dayKey === macro.dayKey) {
             results.push({
               sourceId: src.id,
               sourceName: src.name,
@@ -146,17 +147,33 @@ export default function App() {
             });
             continue;
           }
+          if (!macro.canGenerate) {
+            if (cached) {
+              results.push({
+                sourceId: src.id,
+                sourceName: src.name,
+                items: [{
+                  id: cached.item.id,
+                  title: cached.item.title,
+                  link: cached.item.link,
+                  publishedAt: cached.item.publishedAt,
+                  description: cached.item.description,
+                }],
+              });
+            }
+            continue;
+          }
           try {
-            const wrapped = await fetchMacroWrap(day.dayKey, day.weekdayName);
+            const wrapped = await fetchMacroWrap(macro.dayKey, macro.weekdayName);
             const item: FeedItem = {
-              id: `macro-wrap-${day.dayKey}`,
+              id: `macro-wrap-${macro.dayKey}`,
               title: wrapped.title,
-              link: `https://flow.local/macro-market-wrap/${day.dayKey}`,
+              link: `https://flow.local/macro-market-wrap/${macro.dayKey}`,
               publishedAt: wrapped.generatedAt,
               description: wrapped.content,
             };
             saveMacroWrapCache({
-              dayKey: day.dayKey,
+              dayKey: macro.dayKey,
               item: { ...item, sourceName: src.name, sourceId: src.id },
             });
             results.push({ sourceId: src.id, sourceName: src.name, items: [item] });

@@ -45,6 +45,13 @@ export type DayContext = {
   isWeekday: boolean;
 };
 
+export type MacroWrapCadenceContext = {
+  dayKey: string;
+  weekdayName: string;
+  isWeekday: boolean;
+  canGenerate: boolean;
+};
+
 export type MacroWrapCache = {
   dayKey: string;
   item: CachedFeedItem;
@@ -155,6 +162,43 @@ export function getUsEasternDayContext(at: Date = new Date()): DayContext {
   const weekdayName = p.weekday || "Weekday";
   const isWeekday = weekdayName !== "Saturday" && weekdayName !== "Sunday";
   return { dayKey, slotKey, weekdayName, isWeekday };
+}
+
+function previousUsEasternWeekdayContext(at: Date): { dayKey: string; weekdayName: string } {
+  let probe = new Date(at);
+  for (let i = 0; i < 7; i++) {
+    probe = new Date(probe.getTime() - 24 * 60 * 60 * 1000);
+    const p = usEasternDateParts(probe);
+    const weekdayName = p.weekday || "Weekday";
+    if (weekdayName !== "Saturday" && weekdayName !== "Sunday") {
+      return { dayKey: `${p.year}-${p.month}-${p.day}`, weekdayName };
+    }
+  }
+  const fallback = usEasternDateParts(at);
+  return {
+    dayKey: `${fallback.year}-${fallback.month}-${fallback.day}`,
+    weekdayName: fallback.weekday || "Weekday",
+  };
+}
+
+/**
+ * Macro wrap cadence context:
+ * - Weekdays before 08:00 US/Eastern: do not generate; reuse prior weekday key.
+ * - Weekdays at/after 08:00 US/Eastern: generate for current weekday key if missing.
+ * - Weekends: no generation.
+ */
+export function getMacroWrapCadenceContext(at: Date = new Date()): MacroWrapCadenceContext {
+  const p = usEasternDateParts(at);
+  const dayKey = `${p.year}-${p.month}-${p.day}`;
+  const weekdayName = p.weekday || "Weekday";
+  const hour = Number.parseInt(p.hour24, 10);
+  const isWeekday = weekdayName !== "Saturday" && weekdayName !== "Sunday";
+  if (!isWeekday) return { dayKey, weekdayName, isWeekday: false, canGenerate: false };
+  if (Number.isFinite(hour) && hour < 8) {
+    const prev = previousUsEasternWeekdayContext(at);
+    return { dayKey: prev.dayKey, weekdayName: prev.weekdayName, isWeekday: true, canGenerate: false };
+  }
+  return { dayKey, weekdayName, isWeekday: true, canGenerate: true };
 }
 
 function todayKey(d: Date): string {
