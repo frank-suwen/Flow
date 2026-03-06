@@ -1,21 +1,46 @@
 # Flow – Zero-cost personal RSS reader (PWA)
 
-A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share → Add to Home Screen). No login, no database, manual refresh only. Data stays on your device (sources and hidden IDs in `localStorage`). Feeds are fetched via a small serverless API to avoid CORS.
+A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share → Add to Home Screen). No login, no database, manual refresh only. Data stays on your device (`localStorage`). Feeds and AI helpers are served by Vercel serverless endpoints.
 
 ---
 
 ## Architecture (high level)
 
-- **Frontend**: Single-page app (Vite + React + TypeScript). Mobile-first layout, works in Safari and when “installed” as a home-screen app.
-- **Backend**: One Vercel Serverless Function, `GET /api/fetch?url=<encoded_url>`. Validates URL (http/https), fetches the feed server-side, parses Reddit JSON or RSS/Atom XML, returns a normalized JSON list of items.
-- **No database**: Sources and hidden-item IDs are stored only in the browser (`localStorage` keys: `rss_sources_v1`, `rss_hidden_v1`). No sync across devices.
-- **No auth**: The app is for personal use; there are no accounts or login.
-- **Manual refresh only**: A “Refresh” button triggers fetching all configured sources; no background jobs or polling.
-- **Feed parsing**: Reddit listings (`.json?raw_json=1`) are parsed in the API; RSS/Atom feeds are parsed with `rss-parser` in Node. Items are normalized to `id`, `title`, `link`, `publishedAt` (ISO8601).
-- **Stable IDs**: Item `id` comes from RSS `<guid>` or Atom `<id>` when present; otherwise a hash of `(sourceUrl + link)` so the same item keeps the same ID across refreshes and can be hidden reliably.
-- **Deduplication**: Merged list is deduplicated by `id` and sorted by `publishedAt` (newest first). One bad source does not block others (per-source errors shown in the UI).
-- **Deployment**: Single Vercel project: frontend build output is served as the site, `/api/*` is handled by serverless functions. No VPS, no paid tier required (Hobby/free is enough).
-- **PWA-style**: `manifest.json` and meta tags support “Add to Home Screen” on iPhone; the app runs in a standalone-like window and works with MDM devices as a normal web app (no special permissions).
+- **Frontend**: SPA built with Vite + React + TypeScript. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
+- **Backend**: Multiple Vercel serverless functions under `/api/*`:
+  - `GET /api/fetch` for source ingestion/normalization
+  - `POST /api/ai/summarize`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/improve-answer`
+  - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
+- **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, and AI caches.
+- **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources.
+- **Special synthetic sources**:
+  - Daily Macro Market Wrap: at most once per US/Eastern weekday, with cache fallback.
+  - Daily Interview Question: deterministic per US/Eastern 12-hour slot (`AM` / `PM`) for up to ~2/day cadence.
+- **Reader behavior**:
+  - AI summary for regular items.
+  - Daily question reader supports `Show reference answer` and `Generate better answer`.
+  - Improved answers are generated as Markdown, sanitized, and cached locally (12h TTL, max 50 entries).
+  - External-link return scroll restoration is handled explicitly in reader view.
+- **Comments behavior**:
+  - Reddit comments: JSON-first with RSS fallback.
+  - HN comments: tree-based fetch from official Firebase API.
+  - Both comment APIs are cached for up to 2 minutes (`Cache-Control: max-age=120`), and reader UX exposes refresh state.
+- **Deployment**: Single Vercel project serves frontend and API together; no separate infrastructure required.
+
+## Key implementation details
+
+- **Feed normalization**:
+  - Stable item IDs via RSS/Atom GUID/ID when available, else hash of `(sourceUrl + link)`.
+  - Deduplication by `id`, then sort by `publishedAt` (newest first).
+  - Reddit RSS fallback includes normalization of bullet-heavy `<pre><code>` blocks into semantic lists.
+- **Sanitization/rendering**:
+  - HTML content is sanitized client-side before rendering.
+  - Improved answers use Markdown -> HTML (`marked`) -> sanitize (`DOMPurify`).
+  - Comment renderer preserves list and code/pre tags to better match original Reddit formatting.
+- **Caching in `localStorage`**:
+  - Sources, hidden items, merged feed cache, read stats.
+  - Daily macro wrap cache and daily question cache/history.
+  - Improved-answer cache with TTL + entry cap.
 
 ---
 
@@ -24,31 +49,40 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 ```
 /
 ├── api/
-│   └── fetch.ts              # GET /api/fetch?url=... — fetch and normalize feed
+│   ├── fetch.ts                  # GET /api/fetch?url=... — fetch and normalize source items
+│   ├── comments.ts               # GET /api/comments?url=... — Reddit comments (JSON first, RSS fallback)
+│   ├── comments/
+│   │   └── hn.ts                 # GET /api/comments/hn?id=... — HN comments
+│   └── ai/
+│       ├── summarize.ts          # POST /api/ai/summarize
+│       ├── macro-wrap.ts         # POST /api/ai/macro-wrap
+│       ├── daily-question.ts     # POST /api/ai/daily-question (12-hour cadence key support)
+│       └── improve-answer.ts     # POST /api/ai/improve-answer
+├── data/
+│   └── daily_questions.csv       # Daily interview question bank
 ├── frontend/
 │   ├── public/
-│   │   └── manifest.json     # PWA manifest for Add to Home Screen
+│   │   └── manifest.json         # PWA manifest for Add to Home Screen
 │   ├── src/
-│   │   ├── App.tsx           # Main app state, refresh, sources UI toggle
-│   │   ├── FeedList.tsx      # Merged feed list; hide; open link
-│   │   ├── FeedList.css
-│   │   ├── Header.tsx        # Title, Refresh, Sources buttons
-│   │   ├── Header.css
-│   │   ├── SourceManager.tsx # Add / edit / delete sources
-│   │   ├── SourceManager.css
-│   │   ├── api.ts            # Client: call /api/fetch
-│   │   ├── storage.ts        # localStorage: sources, hidden IDs
-│   │   ├── index.css         # Global styles
-│   │   ├── main.tsx          # React entry
-│   │   └── vite-env.d.ts     # Vite env types (VITE_API_BASE_URL)
+│   │   ├── App.tsx               # App orchestration, source refresh pipeline, view switching
+│   │   ├── ReaderView.tsx        # In-app reader, AI actions, comments, refresh UX
+│   │   ├── FeedList.tsx          # Merged feed list; hide/open/share
+│   │   ├── Header.tsx
+│   │   ├── BottomNav.tsx
+│   │   ├── SourceManager.tsx     # Source CRUD + optional custom backend URL
+│   │   ├── api.ts                # Typed frontend API client
+│   │   ├── storage.ts            # localStorage models/caches/migrations
+│   │   ├── *.css                 # Component styles
+│   │   ├── main.tsx              # React entry
+│   │   └── vite-env.d.ts
 │   ├── index.html
 │   ├── package.json
 │   ├── tsconfig.json
 │   ├── tsconfig.node.json
 │   └── vite.config.ts
 ├── .gitignore
-├── package.json              # Root deps (rss-parser for API)
-├── vercel.json               # Build output = frontend/dist, rewrites, install
+├── package.json                  # Root deps (API-side)
+├── vercel.json                   # Build + routing for frontend and /api/*
 └── README.md
 ```
 
@@ -154,4 +188,33 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - **Local:** Copy `.env.example` to `.env` and set `GEMINI_API_KEY=your_key`. Do not commit `.env`.  
   - **Vercel:** Project → Settings → Environment Variables → add `GEMINI_API_KEY` with your key.
 
-No other environment variables are required for the MVP.
+No other environment variables are required for the current implementation.
+
+---
+
+## API surface
+
+- **Feed ingestion**
+  - `GET /api/fetch?url=<encoded_url>`
+- **AI features**
+  - `POST /api/ai/summarize`
+  - `POST /api/ai/macro-wrap`
+  - `POST /api/ai/daily-question`
+  - `POST /api/ai/improve-answer`
+- **Comments**
+  - `GET /api/comments?url=<reddit_post_url>`
+  - `GET /api/comments/hn?id=<hn_item_id>`
+
+---
+
+## LocalStorage keys (runtime)
+
+- `rss_sources_v1`: source list.
+- `rss_hidden_v1`: hidden/consumed item IDs.
+- `rss_items_v1`: latest merged feed cache.
+- `rss_read_stats_v1`: per-source read counters + seen item IDs.
+- `rss_api_base_v1`: optional custom backend URL set in Settings.
+- `rss_macro_wrap_cache_v1`: cached daily macro wrap.
+- `rss_daily_question_cache_v1`: cached daily interview question item.
+- `rss_daily_question_history_v1`: question show history.
+- `rss_improved_answer_cache_v1`: improved-answer cache (12h TTL, max 50 entries).
