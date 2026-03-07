@@ -21,6 +21,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+.reader-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .reader-back {
   padding: 0.5rem 0;
   font-size: 1rem;
@@ -41,6 +47,20 @@
 
 .reader-open-original:hover {
   background: var(--accent-hover);
+}
+
+.reader-delete {
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.reader-delete:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .reader-article {

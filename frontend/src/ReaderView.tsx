@@ -21,6 +21,7 @@ import "./ReaderView.css";
 type Props = {
   item: MergedItem;
   onBack: () => void;
+  onDelete: () => void;
   onOpenOriginal: (url: string) => void;
 };
 
@@ -111,7 +112,7 @@ function renderMarkdownToHtml(markdown: string): string {
   });
 }
 
-export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
+export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
   const [threads, setThreads] = useState<CommentThread[] | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
@@ -283,18 +284,28 @@ export function ReaderView({ item, onBack, onOpenOriginal }: Props) {
         <button type="button" className="reader-back" onClick={onBack} aria-label="Back to list">
           ← Back
         </button>
-        <a
-          href={item.link}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="reader-open-original"
-          onClick={(e) => {
-            e.preventDefault();
-            onOpenOriginal(item.link);
-          }}
-        >
-          Open original
-        </a>
+        <div className="reader-header-actions">
+          <a
+            href={item.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="reader-open-original"
+            onClick={(e) => {
+              e.preventDefault();
+              onOpenOriginal(item.link);
+            }}
+          >
+            Open original
+          </a>
+          <button
+            type="button"
+            className="reader-delete"
+            onClick={onDelete}
+            aria-label="Remove this feed item"
+          >
+            Delete
+          </button>
+        </div>
       </header>
       <article className="reader-article">
         <h1 className="reader-title">{item.title}</h1>

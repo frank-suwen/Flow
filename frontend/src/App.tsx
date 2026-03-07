@@ -266,6 +266,23 @@ export default function App() {
     setItems((prev) => prev.filter((i) => i.id !== id));
   }, [hiddenIds, setHiddenIds]);
 
+  const onDeleteFromReader = useCallback(() => {
+    if (!viewingItem) return;
+    const deleteId = viewingItem.id;
+    setHiddenIds(addHiddenId(hiddenIds, deleteId));
+    setItems((prev) => {
+      const idx = prev.findIndex((i) => i.id === deleteId);
+      const next = prev.filter((i) => i.id !== deleteId);
+      const anchorId =
+        idx >= 0
+          ? (next[idx]?.id ?? next[idx - 1]?.id ?? null)
+          : null;
+      lastViewedItemIdRef.current = anchorId;
+      return next;
+    });
+    setViewingItem(null);
+  }, [viewingItem, hiddenIds, setHiddenIds]);
+
   const onOpenOriginal = useCallback((url: string) => {
     const y = window.scrollY;
     readerScrollPositionRef.current = y < 24 ? 0 : y;
@@ -422,6 +439,7 @@ export default function App() {
         <ReaderView
           item={viewingItem}
           onBack={() => setViewingItem(null)}
+          onDelete={onDeleteFromReader}
           onOpenOriginal={onOpenOriginal}
         />
       ) : (
