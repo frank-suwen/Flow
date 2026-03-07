@@ -4,8 +4,7 @@
 // When content is empty or metadata-only (e.g. HN "Article URL: ...") and url is provided, fetches the article and summarizes it.
 // Returns: { summary: string }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
-const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+import { GEMINI_BASE, GEMINI_MODELS } from "./models";
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_ARTICLE_CHARS = 30_000;
 declare const process: { env: Record<string, string | undefined> };
@@ -96,6 +95,17 @@ function looksLikeQuotaError(status: number, details: string): boolean {
   );
 }
 
+function looksLikeModelUnavailableError(status: number, details: string): boolean {
+  if (status === 404) return true;
+  const d = details.toLowerCase();
+  return (
+    d.includes("not_found") ||
+    d.includes("is not found") ||
+    d.includes("not supported for generatecontent") ||
+    d.includes("listmodels")
+  );
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -174,8 +184,8 @@ export async function POST(request: Request): Promise<Response> {
         const errText = await res.text();
         const details = errText.slice(0, 500);
         errors.push(`${model}: ${details}`);
-        // Fallback only on quota/rate-limit failures.
-        if (looksLikeQuotaError(res.status, details)) continue;
+        // Fallback on quota/rate-limit and model-availability failures.
+        if (looksLikeQuotaError(res.status, details) || looksLikeModelUnavailableError(res.status, details)) continue;
         return new Response(
           JSON.stringify({
             error: "Gemini API error",

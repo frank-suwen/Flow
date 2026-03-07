@@ -217,6 +217,13 @@
   color: var(--muted);
 }
 
+.reader-summary-model {
+  margin: -0.15rem 0 0.6rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  opacity: 0.9;
+}
+
 .reader-summary-text {
   margin: 0;
   font-size: 1rem;

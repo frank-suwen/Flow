@@ -3,8 +3,7 @@
 // Body: { question: string, referenceAnswer: string }
 // Returns: { answer: string, model: string }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
-const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+import { GEMINI_BASE, GEMINI_MODELS } from "./models";
 declare const process: { env: Record<string, string | undefined> };
 const MAX_ATTEMPTS_PER_MODEL = 2;
 
@@ -16,6 +15,17 @@ function looksLikeQuotaError(status: number, details: string): boolean {
     d.includes("quota") ||
     d.includes("rate limit") ||
     d.includes("free_tier_requests")
+  );
+}
+
+function looksLikeModelUnavailableError(status: number, details: string): boolean {
+  if (status === 404) return true;
+  const d = details.toLowerCase();
+  return (
+    d.includes("not_found") ||
+    d.includes("is not found") ||
+    d.includes("not supported for generatecontent") ||
+    d.includes("listmodels")
   );
 }
 
@@ -101,6 +111,7 @@ export async function POST(request: Request): Promise<Response> {
           const details = errText.slice(0, 500);
           errors.push(`${model} (attempt ${attempt}): ${details}`);
           if (looksLikeQuotaError(res.status, details)) break;
+          if (looksLikeModelUnavailableError(res.status, details)) break;
           return new Response(JSON.stringify({ error: "Gemini API error", details }), {
             status: 502,
             headers: { "Content-Type": "application/json" },

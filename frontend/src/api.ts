@@ -34,7 +34,10 @@ export async function fetchFeed(url: string): Promise<FetchFeedResponse> {
   return res.json() as Promise<FetchFeedResponse>;
 }
 
-export type SummarizeResponse = { summary: string };
+export type SummarizeResponse = {
+  summary: string;
+  model?: string;
+};
 
 export async function fetchSummarize(
   title: string,
