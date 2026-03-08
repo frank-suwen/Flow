@@ -52,6 +52,8 @@ function stripHtml(html: string): string {
     .replace(/&apos;/gi, "'")
     .replace(/&#39;/g, "'")
     .replace(/&#x27;/gi, "'")
+    .replace(/&#35;|&#x23;/gi, "#")
+    .replace(/&#64;|&#x40;/gi, "@")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -170,6 +172,12 @@ const BLIND_HEADERS: Record<string, string> = {
   Referer: "https://www.teamblind.com/",
 };
 
+const BLIND_CANDIDATE_SCAN_MAX = 60;
+const BLIND_DEEP_FETCH_MAX = 40;
+const BLIND_OUTPUT_MAX = 25;
+const BLIND_DEEP_FETCH_CONCURRENCY = 5;
+const BLIND_MIN_PREVIEW_CHARS = 50;
+
 function extractBlindCandidates(html: string, sourceUrl: string): { title: string; link: string }[] {
   const out: { title: string; link: string }[] = [];
   const seen = new Set<string>();
@@ -186,7 +194,7 @@ function extractBlindCandidates(html: string, sourceUrl: string): { title: strin
     if (seen.has(link)) continue;
     seen.add(link);
     out.push({ title, link });
-    if (out.length >= 40) break;
+    if (out.length >= BLIND_CANDIDATE_SCAN_MAX) break;
   }
   return out;
 }
@@ -194,7 +202,6 @@ function extractBlindCandidates(html: string, sourceUrl: string): { title: strin
 function seemsBlindLoginOrBlocked(html: string, finalUrl: string): boolean {
   if (/\/signin|\/login/i.test(finalUrl)) return true;
   const text = stripHtml(html).toLowerCase();
-  if (text.length < 120) return true;
   // Heuristic for explicit auth pages
   return (
     text.includes("continue with google") ||
@@ -203,11 +210,29 @@ function seemsBlindLoginOrBlocked(html: string, finalUrl: string): boolean {
   );
 }
 
+function blindTextWithSocialMarkers(html: string): string {
+  const withAnchors = html.replace(
+    /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
+    (_full, href: string, inner: string) => {
+      const visible = stripHtml(inner).replace(/\s+/g, " ").trim();
+      if (!visible) return " ";
+      if (/^[#@]/.test(visible)) return ` ${visible} `;
+      const hrefLc = String(href ?? "").toLowerCase();
+      const looksTagPath = /\/(?:tag|tags|topic|topics|hashtag|hashtags)\//.test(hrefLc);
+      const looksMentionPath = /\/(?:@|u\/|user\/|users\/|profile\/|people\/)/.test(hrefLc);
+      if (looksTagPath) return ` #${visible.replace(/^#+/, "")} `;
+      if (looksMentionPath) return ` @${visible.replace(/^@+/, "")} `;
+      return ` ${visible} `;
+    }
+  );
+  return stripHtml(withAnchors);
+}
+
 function blindMetaDescription(html: string): string | undefined {
   const og = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["'][^>]*>/i);
-  if (og?.[1]) return stripHtml(og[1]).trim();
+  if (og?.[1]) return blindTextWithSocialMarkers(og[1]).trim();
   const desc = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["'][^>]*>/i);
-  if (desc?.[1]) return stripHtml(desc[1]).trim();
+  if (desc?.[1]) return blindTextWithSocialMarkers(desc[1]).trim();
   return undefined;
 }
 
@@ -317,6 +342,36 @@ function blindEmbeddedBody(html: string): string | undefined {
   return best.length > 0 ? best : undefined;
 }
 
+function cleanBlindEmbeddedText(text: string): string {
+  return text
+    .replace(/\$+\w+/g, " ")
+    .replace(/\$L\d+\b/g, " ")
+    .replace(/\b(?:className|children|data-testid|onClick|fallback|animate-pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\d+)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function looksBlindPlaceholderHeavy(text: string): boolean {
+  const refs = (text.match(/\$L\d+\b/g) ?? []).length;
+  const dollarTokens = (text.match(/\$+\w+/g) ?? []).length;
+  const uiNoiseTokens = (
+    text.match(/\b(?:className|children|data-testid|onClick|fallback|animate-pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\d+)\b/gi) ?? []
+  ).length;
+  const words = text.split(/\s+/).filter(Boolean).length || 1;
+  return (
+    refs >= 3 ||
+    refs / words > 0.08 ||
+    dollarTokens >= 6 ||
+    dollarTokens / words > 0.12 ||
+    uiNoiseTokens >= 6 ||
+    uiNoiseTokens / words > 0.12
+  );
+}
+
+function countBlindSocialTokens(text: string): number {
+  return (text.match(/(?:^|[\s(])([#@][a-z0-9_]{2,40})\b/gi) ?? []).length;
+}
+
 function blindBodyPreview(html: string): string {
   const noScriptStyle = html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
@@ -324,7 +379,16 @@ function blindBodyPreview(html: string): string {
   const articleMatch = noScriptStyle.match(/<article[\s>][\s\S]*?<\/article>/i);
   const mainMatch = noScriptStyle.match(/<main[\s>][\s\S]*?<\/main>/i);
   const chunk = articleMatch?.[0] ?? mainMatch?.[0] ?? noScriptStyle;
-  return stripHtml(chunk);
+  return blindTextWithSocialMarkers(chunk);
+}
+
+function blindFallbackPreviewFromCandidateTitle(title: string): string {
+  const cleaned = stripHtml(title)
+    .replace(/^[A-Za-z&/\-\s]+?\s+\d+\s*[smhdw]\s+\d+\s+/i, "")
+    .replace(/^[A-Za-z&/\-\s]+?\s+\d+\s*[smhdw]\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned;
 }
 
 async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string; channel?: string; publishedAt?: string } | null> {
@@ -336,16 +400,35 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     const title = blindMetaTitle(html);
     const channel = blindMetaChannel(html);
     const publishedAt = blindPublishedAtFromHtml(html);
-    const embedded = blindEmbeddedBody(html);
-    const meta = blindMetaDescription(html);
-    const body = blindBodyPreview(html);
-    const text = (
-      (embedded && embedded.length >= 80 ? embedded : "") ||
-      (meta && meta.length >= 80 ? meta : "") ||
-      body
-    ).trim();
+    const embeddedRaw = blindEmbeddedBody(html) ?? "";
+    const embedded = cleanBlindEmbeddedText(embeddedRaw);
+    const meta = (blindMetaDescription(html) ?? "").trim();
+    const body = blindBodyPreview(html).trim();
+    const embeddedUsable =
+      embedded.length >= BLIND_MIN_PREVIEW_CHARS &&
+      !looksBlindPlaceholderHeavy(embeddedRaw);
+    const embeddedCandidate = embeddedUsable ? embedded : "";
+    const metaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
+    const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
+    let text = (embeddedCandidate || metaCandidate || bodyCandidate).trim();
+
+    // Preserve social context (e.g. #anthropic / @someone) when another valid
+    // candidate clearly carries more tags than the default fallback chain.
+    const candidates = [embeddedCandidate, metaCandidate, bodyCandidate].filter(Boolean);
+    if (candidates.length > 1) {
+      const bestSocial = candidates.reduce((best, cur) => {
+        const curScore = countBlindSocialTokens(cur);
+        const bestScore = countBlindSocialTokens(best);
+        if (curScore !== bestScore) return curScore > bestScore ? cur : best;
+        return cur.length > best.length ? cur : best;
+      });
+      if (countBlindSocialTokens(bestSocial) > countBlindSocialTokens(text)) {
+        text = bestSocial;
+      }
+    }
+
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
-    if (text.length < 80) return null;
+    if (text.length < BLIND_MIN_PREVIEW_CHARS) return null;
     return { preview: text.slice(0, 3000), title, channel, publishedAt };
   } catch {
     return null;
@@ -361,25 +444,38 @@ async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
   }
 
   const candidates = extractBlindCandidates(html, sourceUrl);
-  const items: FeedItem[] = [];
-
-  // Keep this bounded to avoid slow responses.
-  for (let i = 0; i < candidates.length && i < 20; i++) {
-    const c = candidates[i];
-    if (!c) continue;
-    const extracted = await fetchBlindPostPreview(c.link);
-    if (!extracted) continue; // Edge case requested: unreadable posts are skipped.
-    items.push({
-      id: stableId(sourceUrl, c.link),
-      title: extracted.title ?? c.title,
-      link: c.link,
-      publishedAt: extracted.publishedAt ?? blindPublishedAtFromCandidateTitle(c.title) ?? new Date().toISOString(),
-      description: extracted.preview,
-      sourceDetail: extracted.channel ?? blindChannelFromCandidateTitle(c.title),
-    });
-    if (items.length >= 25) break;
-  }
-
+  const scan = candidates.slice(0, BLIND_DEEP_FETCH_MAX);
+  const collected: Array<{ idx: number; item: FeedItem }> = [];
+  let nextIdx = 0;
+  const workerCount = Math.min(BLIND_DEEP_FETCH_CONCURRENCY, scan.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = nextIdx++;
+      if (idx >= scan.length) break;
+      const c = scan[idx];
+      if (!c) continue;
+      const extracted = await fetchBlindPostPreview(c.link);
+      const fallbackPreview = blindFallbackPreviewFromCandidateTitle(c.title);
+      const preview = extracted?.preview ?? fallbackPreview;
+      if (!preview || preview.length < BLIND_MIN_PREVIEW_CHARS) continue;
+      collected.push({
+        idx,
+        item: {
+          id: stableId(sourceUrl, c.link),
+          title: extracted?.title ?? c.title,
+          link: c.link,
+          publishedAt: extracted?.publishedAt ?? blindPublishedAtFromCandidateTitle(c.title) ?? new Date().toISOString(),
+          description: preview.slice(0, 3000),
+          sourceDetail: extracted?.channel ?? blindChannelFromCandidateTitle(c.title),
+        },
+      });
+    }
+  });
+  await Promise.all(workers);
+  const items = collected
+    .sort((a, b) => a.idx - b.idx)
+    .map((x) => x.item)
+    .slice(0, BLIND_OUTPUT_MAX);
   return { sourceUrl, items };
 }
 
