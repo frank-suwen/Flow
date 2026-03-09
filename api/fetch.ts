@@ -440,7 +440,8 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     const embeddedCandidate = embeddedUsable ? embedded : "";
     const metaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
     const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
-    let text = (embeddedCandidate || metaCandidate || bodyCandidate).trim();
+    // Prefer fuller article/main body text when available; embedded/meta remain fallbacks.
+    let text = (bodyCandidate || embeddedCandidate || metaCandidate).trim();
 
     // Preserve social context (e.g. #anthropic / @someone) when another valid
     // candidate clearly carries more tags than the default fallback chain.
