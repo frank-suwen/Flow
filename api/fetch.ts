@@ -58,6 +58,33 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+function stripHtmlPreserveParagraphs(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<\/div>/gi, "\n")
+    .replace(/<\/li>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "• ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&#35;|&#x23;/gi, "#")
+    .replace(/&#64;|&#x40;/gi, "@")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -214,7 +241,7 @@ function blindTextWithSocialMarkers(html: string): string {
   const withAnchors = html.replace(
     /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
     (_full, href: string, inner: string) => {
-      const visible = stripHtml(inner).replace(/\s+/g, " ").trim();
+      const visible = stripHtmlPreserveParagraphs(inner).replace(/\s+/g, " ").trim();
       if (!visible) return " ";
       if (/^[#@]/.test(visible)) return ` ${visible} `;
       const hrefLc = String(href ?? "").toLowerCase();
@@ -225,7 +252,7 @@ function blindTextWithSocialMarkers(html: string): string {
       return ` ${visible} `;
     }
   );
-  return stripHtml(withAnchors);
+  return stripHtmlPreserveParagraphs(withAnchors);
 }
 
 function blindMetaDescription(html: string): string | undefined {
@@ -347,7 +374,10 @@ function cleanBlindEmbeddedText(text: string): string {
     .replace(/\$+\w+/g, " ")
     .replace(/\$L\d+\b/g, " ")
     .replace(/\b(?:className|children|data-testid|onClick|fallback|animate-pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\d+)\b/gi, " ")
-    .replace(/\s+/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
