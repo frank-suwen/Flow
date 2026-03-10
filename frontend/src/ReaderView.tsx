@@ -284,33 +284,6 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
 
   return (
     <div className="reader">
-      <header className="reader-header">
-        <button type="button" className="reader-back" onClick={onBack} aria-label="Back to list">
-          ← Back
-        </button>
-        <div className="reader-header-actions">
-          <a
-            href={item.link}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="reader-open-original"
-            onClick={(e) => {
-              e.preventDefault();
-              onOpenOriginal(item.link);
-            }}
-          >
-            Open original
-          </a>
-          <button
-            type="button"
-            className="reader-delete"
-            onClick={onDelete}
-            aria-label="Remove this feed item"
-          >
-            Delete
-          </button>
-        </div>
-      </header>
       <article className="reader-article">
         <h1 className="reader-title">{item.title}</h1>
         <div className="reader-meta">
@@ -557,6 +530,28 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
           </section>
         )}
       </article>
+      <div className="reader-bottom-actions" role="toolbar" aria-label="Reader actions">
+        <div className="reader-bottom-actions-inner">
+          <button type="button" className="reader-bottom-btn reader-bottom-btn--ghost" onClick={onBack}>
+            Back
+          </button>
+          <button
+            type="button"
+            className="reader-bottom-btn reader-bottom-btn--primary"
+            onClick={() => onOpenOriginal(item.link)}
+          >
+            Open original
+          </button>
+          <button
+            type="button"
+            className="reader-bottom-btn reader-bottom-btn--danger"
+            onClick={onDelete}
+            aria-label="Remove this feed item"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

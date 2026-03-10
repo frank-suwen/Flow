@@ -7,69 +7,59 @@
   background: var(--bg);
 }
 
-.reader-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  padding-top: max(0.75rem, env(safe-area-inset-top));
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.reader-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.reader-back {
-  padding: 0.5rem 0;
-  font-size: 1rem;
-  color: var(--accent);
-}
-
-.reader-back:hover {
-  color: var(--accent-hover);
-}
-
-.reader-open-original {
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 0.9rem;
-}
-
-.reader-open-original:hover {
-  background: var(--accent-hover);
-}
-
-.reader-delete {
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.reader-delete:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 .reader-article {
   flex: 1;
   padding: 1rem;
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
   max-width: 48rem;
   margin: 0 auto;
   width: 100%;
+}
+
+.reader-bottom-actions {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: color-mix(in oklab, var(--surface) 96%, transparent);
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0.85rem calc(0.65rem + env(safe-area-inset-bottom));
+}
+
+.reader-bottom-actions-inner {
+  max-width: 48rem;
+  margin: 0 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.reader-bottom-btn {
+  min-height: 40px;
+  border-radius: 10px;
+  padding: 0.5rem 0.8rem;
+  font-size: 0.92rem;
+}
+
+.reader-bottom-btn--ghost {
+  color: var(--accent);
+  border: 1px solid var(--border);
+  background: transparent;
+}
+
+.reader-bottom-btn--primary {
+  flex: 1;
+  border: none;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.reader-bottom-btn--danger {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
 }
 
 .reader-title {
