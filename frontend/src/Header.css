@@ -33,6 +33,19 @@
   color: var(--muted);
 }
 
+.header-refresh-meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.header-refresh-summary {
+  margin: 0.1rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  opacity: 0.92;
+}
+
 .header-refresh {
   flex-shrink: 0;
   display: flex;

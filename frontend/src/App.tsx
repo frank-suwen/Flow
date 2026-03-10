@@ -102,6 +102,13 @@ export default function App() {
   );
   const [loading, setLoading] = useState(false);
   const [perSourceErrors, setPerSourceErrors] = useState<Record<string, string>>({});
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
+  const [refreshSummary, setRefreshSummary] = useState<{
+    updated: number;
+    cached: number;
+    skipped: number;
+    failed: number;
+  } | null>(null);
   const [showSources, setShowSources] = useState(false);
   const [viewingItem, setViewingItem] = useState<MergedItem | null>(null);
   const listScrollPositionRef = useRef(0);
@@ -125,13 +132,17 @@ export default function App() {
 
   const onRefresh = useCallback(async () => {
     setLoading(true);
-    setPerSourceErrors({});
+    const nextErrors: Record<string, string> = {};
+    const nextSummary = { updated: 0, cached: 0, skipped: 0, failed: 0 };
     const results: { sourceId: string; sourceName: string; items: FeedItem[] }[] = [];
     for (const src of sources) {
       try {
         if (src.id === MACRO_WRAP_SOURCE_ID) {
           const macro = getMacroWrapCadenceContext();
-          if (!macro.isWeekday) continue;
+          if (!macro.isWeekday) {
+            nextSummary.skipped += 1;
+            continue;
+          }
           const cached = loadMacroWrapCache();
           if (cached && cached.dayKey === macro.dayKey) {
             results.push({
@@ -145,6 +156,7 @@ export default function App() {
                 description: cached.item.description,
               }],
             });
+            nextSummary.cached += 1;
             continue;
           }
           if (!macro.canGenerate) {
@@ -160,6 +172,9 @@ export default function App() {
                   description: cached.item.description,
                 }],
               });
+              nextSummary.cached += 1;
+            } else {
+              nextSummary.skipped += 1;
             }
             continue;
           }
@@ -177,6 +192,7 @@ export default function App() {
               item: { ...item, sourceName: src.name, sourceId: src.id },
             });
             results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
+            nextSummary.updated += 1;
           } catch (err) {
             if (cached) {
               results.push({
@@ -190,10 +206,8 @@ export default function App() {
                   description: cached.item.description,
                 }],
               });
-              setPerSourceErrors((prev) => ({
-                ...prev,
-                [src.id]: "Macro wrap generation is temporarily unavailable. Showing last cached wrap.",
-              }));
+              nextErrors[src.id] = "Macro wrap generation is temporarily unavailable. Showing last cached wrap.";
+              nextSummary.cached += 1;
               continue;
             }
             throw err;
@@ -215,6 +229,7 @@ export default function App() {
                 description: cached.item.description,
               }],
             });
+            nextSummary.cached += 1;
             continue;
           }
 
@@ -243,21 +258,24 @@ export default function App() {
           });
           markDailyQuestionShown(q.id, q.generatedAt);
           results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
+          nextSummary.updated += 1;
           continue;
         }
         const data = await fetchFeed(src.url);
         results.push({ sourceId: src.id, sourceName: src.name, items: data.items });
+        nextSummary.updated += 1;
       } catch (err) {
-        setPerSourceErrors((prev) => ({
-          ...prev,
-          [src.id]: err instanceof Error ? err.message : "Fetch failed",
-        }));
+        nextErrors[src.id] = err instanceof Error ? err.message : "Fetch failed";
+        nextSummary.failed += 1;
       }
     }
     const merged = mergeAndSort(results, hiddenIds);
     const capped = merged.slice(0, MAX_FEED_ITEMS);
     setItems(capped);
     saveCachedItems(capped);
+    setPerSourceErrors(nextErrors);
+    setRefreshSummary(nextSummary);
+    setLastRefreshedAt(Date.now());
     setLoading(false);
   }, [sources, hiddenIds]);
 
@@ -448,6 +466,8 @@ export default function App() {
         storyCount={items.length}
         onRefresh={onRefresh}
         loading={loading}
+        lastRefreshedAt={lastRefreshedAt}
+        refreshSummary={refreshSummary}
       />
       {perSourceErrors && Object.keys(perSourceErrors).length > 0 && (
         <div className="errors">

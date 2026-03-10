@@ -15,9 +15,38 @@ type Props = {
   storyCount: number;
   onRefresh: () => void;
   loading: boolean;
+  lastRefreshedAt: number | null;
+  refreshSummary: {
+    updated: number;
+    cached: number;
+    skipped: number;
+    failed: number;
+  } | null;
 };
 
-export function Header({ storyCount, onRefresh, loading }: Props) {
+function relativeSince(ts: number): string {
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return `${Math.floor(diff / 86_400_000)}d ago`;
+}
+
+export function Header({ storyCount, onRefresh, loading, lastRefreshedAt, refreshSummary }: Props) {
+  const refreshText = loading
+    ? "Refreshing sources..."
+    : lastRefreshedAt
+      ? `Last refreshed ${relativeSince(lastRefreshedAt)}`
+      : "Not refreshed yet";
+  const summaryParts = refreshSummary
+    ? [
+        `Updated ${refreshSummary.updated}`,
+        `Cached ${refreshSummary.cached}`,
+        `Skipped ${refreshSummary.skipped}`,
+        `Failed ${refreshSummary.failed}`,
+      ]
+    : [];
+
   return (
     <header className="header">
       <div className="header-text">
@@ -25,6 +54,10 @@ export function Header({ storyCount, onRefresh, loading }: Props) {
         <p className="header-subtitle">
           {storyCount === 0 ? "No stories yet" : `${storyCount} ${storyCount === 1 ? "story" : "stories"} for you`}
         </p>
+        <p className="header-refresh-meta">{refreshText}</p>
+        {summaryParts.length > 0 && (
+          <p className="header-refresh-summary">{summaryParts.join(" · ")}</p>
+        )}
       </div>
       <button
         type="button"
