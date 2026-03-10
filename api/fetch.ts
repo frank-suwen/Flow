@@ -402,6 +402,32 @@ function countBlindSocialTokens(text: string): number {
   return (text.match(/(?:^|[\s(])([#@][a-z0-9_]{2,40})\b/gi) ?? []).length;
 }
 
+function normalizeBlindParagraphKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9#@ ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidatesInPriorityOrder) {
+    const parts = candidate
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter((p) => p.length >= 20 || countBlindSocialTokens(p) > 0);
+    for (const p of parts) {
+      const key = normalizeBlindParagraphKey(p);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(p);
+    }
+  }
+  return out.join("\n\n").trim();
+}
+
 function blindBodyPreview(html: string): string {
   const noScriptStyle = html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
@@ -440,23 +466,9 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     const embeddedCandidate = embeddedUsable ? embedded : "";
     const metaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
     const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
-    // Prefer fuller article/main body text when available; embedded/meta remain fallbacks.
-    let text = (bodyCandidate || embeddedCandidate || metaCandidate).trim();
-
-    // Preserve social context (e.g. #anthropic / @someone) when another valid
-    // candidate clearly carries more tags than the default fallback chain.
-    const candidates = [embeddedCandidate, metaCandidate, bodyCandidate].filter(Boolean);
-    if (candidates.length > 1) {
-      const bestSocial = candidates.reduce((best, cur) => {
-        const curScore = countBlindSocialTokens(cur);
-        const bestScore = countBlindSocialTokens(best);
-        if (curScore !== bestScore) return curScore > bestScore ? cur : best;
-        return cur.length > best.length ? cur : best;
-      });
-      if (countBlindSocialTokens(bestSocial) > countBlindSocialTokens(text)) {
-        text = bestSocial;
-      }
-    }
+    const candidates = [bodyCandidate, embeddedCandidate, metaCandidate].filter(Boolean);
+    let text = mergeBlindCandidates(candidates);
+    if (!text) text = (bodyCandidate || embeddedCandidate || metaCandidate).trim();
 
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
     if (text.length < BLIND_MIN_PREVIEW_CHARS) return null;
