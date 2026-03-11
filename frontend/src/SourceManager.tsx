@@ -6,6 +6,8 @@ import { getApiBaseUrl, setApiBaseUrl } from "./storage";
 import "./SourceManager.css";
 
 const newId = () => `src-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const CHART_COLORS = ["#e07c54", "#5b8def", "#6abf69", "#b47dd8", "#f2b84b", "#8a8f98"];
+const MAX_CHART_SOURCES = 5;
 
 type Props = {
   sources: RssSource[];
@@ -14,6 +16,84 @@ type Props = {
   onResetReadStats: () => void;
   onClose: () => void;
 };
+
+type StatKey = "today" | "week" | "total";
+type ChartSlice = { label: string; value: number; color: string };
+
+function buildChartSlices(
+  sources: RssSource[],
+  readStatsBySource: Record<string, SourceReadStats>,
+  key: StatKey
+): ChartSlice[] {
+  const rows = sources
+    .map((s) => ({ label: s.name, value: readStatsBySource[s.id]?.[key] ?? 0 }))
+    .filter((r) => r.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const top = rows.slice(0, MAX_CHART_SOURCES).map((r, i) => ({
+    label: r.label,
+    value: r.value,
+    color: CHART_COLORS[i % CHART_COLORS.length]!,
+  }));
+  const other = rows.slice(MAX_CHART_SOURCES).reduce((acc, r) => acc + r.value, 0);
+  if (other > 0) top.push({ label: "Other", value: other, color: CHART_COLORS[CHART_COLORS.length - 1]! });
+  return top;
+}
+
+function DonutChart({ title, slices }: { title: string; slices: ChartSlice[] }) {
+  const total = slices.reduce((acc, s) => acc + s.value, 0);
+  const radius = 36;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  return (
+    <section className="source-chart" aria-label={`${title} reads`}>
+      <h3 className="source-chart-title">{title}</h3>
+      {total <= 0 ? (
+        <p className="source-chart-empty">No reads yet.</p>
+      ) : (
+        <>
+          <div className="source-chart-visual-wrap">
+            <svg className="source-chart-svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label={`${title}: ${total} total reads`}>
+              <circle cx="48" cy="48" r={radius} className="source-chart-track" />
+              {slices.map((slice, i) => {
+                const length = (slice.value / total) * circumference;
+                const strokeDasharray = `${length} ${circumference - length}`;
+                const strokeDashoffset = -offset;
+                offset += length;
+                return (
+                  <circle
+                    key={`${slice.label}-${i}`}
+                    cx="48"
+                    cy="48"
+                    r={radius}
+                    className="source-chart-segment"
+                    style={{
+                      stroke: slice.color,
+                      strokeDasharray,
+                      strokeDashoffset,
+                    }}
+                  />
+                );
+              })}
+            </svg>
+            <div className="source-chart-center">
+              <span className="source-chart-total">{total}</span>
+              <span className="source-chart-total-label">reads</span>
+            </div>
+          </div>
+          <ul className="source-chart-legend">
+            {slices.map((slice, i) => (
+              <li key={`${slice.label}-${i}`} className="source-chart-legend-item">
+                <span className="source-chart-dot" style={{ backgroundColor: slice.color }} />
+                <span className="source-chart-label">{slice.label}</span>
+                <span className="source-chart-value">{slice.value}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
 
 export function SourceManager({ sources, readStatsBySource, setSources, onResetReadStats, onClose }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -91,6 +171,10 @@ export function SourceManager({ sources, readStatsBySource, setSources, onResetR
     setEditingId(null);
     scrollToTop();
   };
+
+  const todaySlices = buildChartSlices(sources, readStatsBySource, "today");
+  const weekSlices = buildChartSlices(sources, readStatsBySource, "week");
+  const totalSlices = buildChartSlices(sources, readStatsBySource, "total");
 
   return (
     <div className="source-manager">
@@ -170,6 +254,15 @@ export function SourceManager({ sources, readStatsBySource, setSources, onResetR
           </div>
         </div>
       )}
+
+      <section className="source-analytics" aria-label="Read analytics">
+        <h2 className="source-analytics-title">Read Analytics</h2>
+        <div className="source-analytics-grid">
+          <DonutChart title="Today" slices={todaySlices} />
+          <DonutChart title="This week" slices={weekSlices} />
+          <DonutChart title="All-time" slices={totalSlices} />
+        </div>
+      </section>
 
       <ul className="source-list">
         {sources.map((s) =>
