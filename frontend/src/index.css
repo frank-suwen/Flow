@@ -14,7 +14,7 @@
   --danger: #c0392b;
   --safe-area-bottom: env(safe-area-inset-bottom, 0);
   --safe-area-top: env(safe-area-inset-top, 0);
-  --nav-height: 64px;
+  --nav-height: 58px;
 }
 
 *,
