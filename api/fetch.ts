@@ -404,10 +404,64 @@ function countBlindSocialTokens(text: string): number {
 
 function normalizeBlindParagraphKey(text: string): string {
   return text
+    .normalize("NFKD")
     .toLowerCase()
     .replace(/[^a-z0-9#@ ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function blindWordSet(text: string): Set<string> {
+  const words = normalizeBlindParagraphKey(text)
+    .split(" ")
+    .filter((w) => w.length >= 3);
+  return new Set(words);
+}
+
+function tokenOverlapRatio(a: string, b: string): number {
+  const wa = blindWordSet(a);
+  const wb = blindWordSet(b);
+  if (wa.size === 0 || wb.size === 0) return 0;
+  let overlap = 0;
+  for (const w of wa) {
+    if (wb.has(w)) overlap += 1;
+  }
+  return overlap / Math.min(wa.size, wb.size);
+}
+
+function isNearDuplicateBlindParagraph(a: string, b: string): boolean {
+  const ka = normalizeBlindParagraphKey(a);
+  const kb = normalizeBlindParagraphKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+
+  const lenA = ka.length;
+  const lenB = kb.length;
+  const shorterLen = Math.min(lenA, lenB);
+  const longerLen = Math.max(lenA, lenB);
+  if (shorterLen === 0) return false;
+
+  // If one paragraph is almost fully contained in the other, treat as duplicate.
+  const contained =
+    (lenA <= lenB ? kb.includes(ka) : ka.includes(kb));
+  if (contained && shorterLen / longerLen >= 0.85) return true;
+
+  // Fallback to token overlap for punctuation/line-break variants.
+  return tokenOverlapRatio(ka, kb) >= 0.9;
+}
+
+function isMeaningfulBlindShortParagraph(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  const lower = t.toLowerCase();
+  if (countBlindSocialTokens(t) > 0) return true;
+  if (/\d/.test(t)) return true;
+  if (/[.!?]$/.test(t)) return true;
+  return (
+    /\b(?:tc|comp|base|bonus|rsu|stock|salary|yoe|faang)\b/i.test(lower) ||
+    /\b(?:year|years|yr|yrs|month|months|mo|week|weeks|day|days)\b/i.test(lower) ||
+    /\b(?:k|m)\b/.test(lower)
+  );
 }
 
 function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
@@ -417,13 +471,22 @@ function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
     const parts = candidate
       .split(/\n{2,}/)
       .map((p) => p.trim())
-      .filter((p) => p.length >= 20 || countBlindSocialTokens(p) > 0);
+      .filter((p) => p.length >= 20 || isMeaningfulBlindShortParagraph(p));
     for (const p of parts) {
       const key = normalizeBlindParagraphKey(p);
       if (!key || seen.has(key)) continue;
+      if (out.some((existing) => isNearDuplicateBlindParagraph(existing, p))) continue;
       seen.add(key);
       out.push(p);
     }
+  }
+  // Guard against trailing duplicate introduced by lower-priority candidates.
+  if (out.length >= 2) {
+    const last = out[out.length - 1];
+    const hasEarlierDuplicate = out
+      .slice(0, -1)
+      .some((p) => isNearDuplicateBlindParagraph(p, last));
+    if (hasEarlierDuplicate) out.pop();
   }
   return out.join("\n\n").trim();
 }
