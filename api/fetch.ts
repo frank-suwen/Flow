@@ -539,6 +539,29 @@ function isMeaningfulBlindShortParagraph(text: string): boolean {
   );
 }
 
+function looksBlindUiNoiseParagraph(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  const lower = t.toLowerCase();
+  let score = 0;
+
+  if (/\bpoll\b/.test(lower)) score += 1;
+  if (/\bparticipants?\b/.test(lower)) score += 1;
+  if (/select only one answer/.test(lower)) score += 2;
+  if (/^add a comment$/.test(lower)) score += 2;
+  if (/^post$/.test(lower)) score += 2;
+  if (/_next\/static\/chunks\//.test(lower)) score += 3;
+  if (/next-error-h1|next-error/.test(lower)) score += 2;
+  if (/page could not be found/.test(lower)) score += 3;
+  if (/childrenpostchildrenslug|childrenslug/.test(lower)) score += 3;
+  if (/^\{.*(?:color|background|margin|rgba|@media).*}$/.test(lower)) score += 3;
+
+  // Common poll option rows such as "4k", "5k", "$6k".
+  if (/^\$?\d+(?:\.\d+)?k$/.test(lower)) score += 1;
+
+  return score >= 2;
+}
+
 function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -546,7 +569,7 @@ function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
     const parts = candidate
       .split(/\n{2,}/)
       .map((p) => p.trim())
-      .filter((p) => p.length >= 20 || isMeaningfulBlindShortParagraph(p));
+      .filter((p) => (p.length >= 20 || isMeaningfulBlindShortParagraph(p)) && !looksBlindUiNoiseParagraph(p));
     for (const p of parts) {
       const key = normalizeBlindParagraphKey(p);
       if (!key || seen.has(key)) continue;
