@@ -404,6 +404,26 @@ function looksBlindPlaceholderHeavy(text: string): boolean {
   );
 }
 
+function blindParagraphCount(text: string): number {
+  return text
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 20 || isMeaningfulBlindShortParagraph(p)).length;
+}
+
+function looksBlindEmbeddedRich(text: string): boolean {
+  if (!text) return false;
+  const paragraphCount = blindParagraphCount(text);
+  const sentenceCount = (text.match(/[.!?](?:\s|$)/g) ?? []).length;
+  const socialCount = countBlindSocialTokens(text);
+  return (
+    text.length >= 700 ||
+    paragraphCount >= 4 ||
+    sentenceCount >= 6 ||
+    socialCount >= 2
+  );
+}
+
 function countBlindSocialTokens(text: string): number {
   return (text.match(/(?:^|[\s(])([#@][a-z0-9_]{2,40})\b/gi) ?? []).length;
 }
@@ -529,9 +549,15 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     const embedded = cleanBlindEmbeddedText(embeddedRaw);
     const meta = (blindMetaDescription(html) ?? "").trim();
     const body = blindBodyPreview(html).trim();
+    const embeddedRawHeavy = looksBlindPlaceholderHeavy(embeddedRaw);
+    const embeddedCleanHeavy = looksBlindPlaceholderHeavy(embedded);
+    const embeddedRich = looksBlindEmbeddedRich(embedded);
+    const bodyRich = looksBlindEmbeddedRich(body);
+    const embeddedDominatesBody = embedded.length >= Math.max(BLIND_MIN_PREVIEW_CHARS * 3, body.length + 180);
     const embeddedUsable =
       embedded.length >= BLIND_MIN_PREVIEW_CHARS &&
-      !looksBlindPlaceholderHeavy(embeddedRaw);
+      (!embeddedRawHeavy || embeddedRich || embeddedDominatesBody) &&
+      (!embeddedCleanHeavy || embeddedRich || embeddedDominatesBody || !bodyRich);
     const embeddedCandidate = embeddedUsable ? embedded : "";
     const metaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
     const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
