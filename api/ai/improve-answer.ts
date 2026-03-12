@@ -29,6 +29,20 @@ function looksLikeModelUnavailableError(status: number, details: string): boolea
   );
 }
 
+function looksLikeTemporaryServiceError(status: number, details: string): boolean {
+  if (status === 500 || status === 502 || status === 503 || status === 504) return true;
+  const d = details.toLowerCase();
+  return (
+    d.includes("unavailable") ||
+    d.includes("status\":\"unavailable\"") ||
+    d.includes("high demand") ||
+    d.includes("temporarily unavailable") ||
+    d.includes("try again later") ||
+    d.includes("backend error") ||
+    d.includes("internal error")
+  );
+}
+
 function looksTruncated(text: string): boolean {
   const t = text.trim();
   if (!t) return true;
@@ -112,6 +126,7 @@ export async function POST(request: Request): Promise<Response> {
           errors.push(`${model} (attempt ${attempt}): ${details}`);
           if (looksLikeQuotaError(res.status, details)) break;
           if (looksLikeModelUnavailableError(res.status, details)) break;
+          if (looksLikeTemporaryServiceError(res.status, details)) break;
           return new Response(JSON.stringify({ error: "Gemini API error", details }), {
             status: 502,
             headers: { "Content-Type": "application/json" },

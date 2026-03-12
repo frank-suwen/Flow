@@ -131,6 +131,7 @@ export default function App() {
   }, [sources]);
 
   const onRefresh = useCallback(async () => {
+    const shouldPinToTopAfterRefresh = window.scrollY < 140;
     setLoading(true);
     const nextErrors: Record<string, string> = {};
     const nextSummary = { updated: 0, cached: 0, skipped: 0, failed: 0 };
@@ -277,6 +278,14 @@ export default function App() {
     setRefreshSummary(nextSummary);
     setLastRefreshedAt(Date.now());
     setLoading(false);
+    if (shouldPinToTopAfterRefresh) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      });
+      window.setTimeout(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      }, 120);
+    }
   }, [sources, hiddenIds]);
 
   const onHide = useCallback((id: string) => {

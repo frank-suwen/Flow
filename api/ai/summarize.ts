@@ -106,6 +106,20 @@ function looksLikeModelUnavailableError(status: number, details: string): boolea
   );
 }
 
+function looksLikeTemporaryServiceError(status: number, details: string): boolean {
+  if (status === 500 || status === 502 || status === 503 || status === 504) return true;
+  const d = details.toLowerCase();
+  return (
+    d.includes("unavailable") ||
+    d.includes("status\":\"unavailable\"") ||
+    d.includes("high demand") ||
+    d.includes("temporarily unavailable") ||
+    d.includes("try again later") ||
+    d.includes("backend error") ||
+    d.includes("internal error")
+  );
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -184,8 +198,12 @@ export async function POST(request: Request): Promise<Response> {
         const errText = await res.text();
         const details = errText.slice(0, 500);
         errors.push(`${model}: ${details}`);
-        // Fallback on quota/rate-limit and model-availability failures.
-        if (looksLikeQuotaError(res.status, details) || looksLikeModelUnavailableError(res.status, details)) continue;
+        // Fallback on quota/rate-limit, model-availability, and temporary service failures.
+        if (
+          looksLikeQuotaError(res.status, details) ||
+          looksLikeModelUnavailableError(res.status, details) ||
+          looksLikeTemporaryServiceError(res.status, details)
+        ) continue;
         return new Response(
           JSON.stringify({
             error: "Gemini API error",

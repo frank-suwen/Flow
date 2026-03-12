@@ -4,6 +4,7 @@
   padding: 0 1rem 1rem;
   max-width: 36rem;
   margin: 0 auto;
+  overflow-anchor: none;
 }
 
 .feed-list {
