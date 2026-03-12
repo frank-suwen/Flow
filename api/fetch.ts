@@ -562,6 +562,43 @@ function looksBlindUiNoiseParagraph(text: string): boolean {
   return score >= 2;
 }
 
+function stripBlindCommentSection(text: string): string {
+  const input = text.trim();
+  if (!input) return input;
+
+  const markerPatterns: RegExp[] = [
+    /\nsort by\s*:\s*(?:top|new|best|old)\b/i,
+    /\nadd a comment\b/i,
+    /\nhide company name\b/i,
+    /\n0 credits left\b/i,
+    /\nselect only one answer\b/i,
+    /\npost\b/i,
+  ];
+
+  let cutAt = input.length;
+  for (const pattern of markerPatterns) {
+    const idx = input.search(pattern);
+    if (idx >= 0 && idx < cutAt) cutAt = idx;
+  }
+
+  // Fallback: if repeated "Reply" tokens appear deep in the content,
+  // they usually indicate that comments were embedded into the extraction.
+  if (cutAt === input.length) {
+    const lower = input.toLowerCase();
+    const replyMatches = Array.from(lower.matchAll(/\breply\b/g));
+    if (replyMatches.length >= 3) {
+      const firstReply = replyMatches[0]?.index ?? -1;
+      if (firstReply > Math.floor(input.length * 0.35)) {
+        cutAt = firstReply;
+      }
+    }
+  }
+
+  const trimmed = input.slice(0, cutAt).trim();
+  if (trimmed.length >= BLIND_MIN_PREVIEW_CHARS) return trimmed;
+  return input;
+}
+
 function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -636,6 +673,7 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     const candidates = [bodyCandidate, embeddedCandidate, metaCandidate].filter(Boolean);
     let text = mergeBlindCandidates(candidates);
     if (!text) text = (bodyCandidate || embeddedCandidate || metaCandidate).trim();
+    text = stripBlindCommentSection(text);
 
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
     if (text.length < BLIND_MIN_PREVIEW_CHARS) return null;
