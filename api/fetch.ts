@@ -204,6 +204,7 @@ const BLIND_DEEP_FETCH_MAX = 40;
 const BLIND_OUTPUT_MAX = 25;
 const BLIND_DEEP_FETCH_CONCURRENCY = 5;
 const BLIND_MIN_PREVIEW_CHARS = 50;
+const BLIND_PREVIEW_MAX_CHARS = 5000;
 
 function extractBlindCandidates(html: string, sourceUrl: string): { title: string; link: string }[] {
   const out: { title: string; link: string }[] = [];
@@ -327,12 +328,12 @@ function blindPublishedAtFromCandidateTitle(title: string): string | undefined {
 
 /**
  * Blind pages often embed post body text in script payloads (Next.js flight data).
- * Extract the longest escaped "__linkify-el-*" children text block to approximate full body.
+ * Extract and merge escaped "__linkify-el-*" children text blocks to better reconstruct full body.
  */
 function blindEmbeddedBody(html: string): string | undefined {
   const blockRe = /\\"__linkify-el-\d+\\",\{[\s\S]*?\\"children\\":\[(.*?)\]\}/g;
-  let best = "";
-  let bestScore = 0;
+  const chunks: string[] = [];
+  const seenChunkKeys = new Set<string>();
   let m: RegExpExecArray | null;
   while ((m = blockRe.exec(html)) !== null) {
     const raw = m[1] ?? "";
@@ -361,12 +362,17 @@ function blindEmbeddedBody(html: string): string | undefined {
       .replace(/[ \t]{2,}/g, " ")
       .trim();
     const score = text.replace(/\s+/g, " ").trim().length;
-    if (score > bestScore) {
-      best = text;
-      bestScore = score;
-    }
+    if (score < BLIND_MIN_PREVIEW_CHARS) continue;
+    const key = normalizeBlindParagraphKey(text);
+    if (!key || seenChunkKeys.has(key)) continue;
+    seenChunkKeys.add(key);
+    chunks.push(text);
+    // Bound work for very noisy payloads while still capturing multi-block posts.
+    if (chunks.length >= 24) break;
   }
-  return best.length > 0 ? best : undefined;
+  if (chunks.length === 0) return undefined;
+  const merged = mergeBlindCandidates(chunks);
+  return (merged || chunks[0] || "").trim() || undefined;
 }
 
 function cleanBlindEmbeddedText(text: string): string {
@@ -535,7 +541,7 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
 
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
     if (text.length < BLIND_MIN_PREVIEW_CHARS) return null;
-    return { preview: text.slice(0, 3000), title, channel, publishedAt };
+    return { preview: text.slice(0, BLIND_PREVIEW_MAX_CHARS), title, channel, publishedAt };
   } catch {
     return null;
   }
