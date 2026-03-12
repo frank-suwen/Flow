@@ -39,6 +39,11 @@ export type SummarizeResponse = {
   model?: string;
 };
 
+export type ExplainResponse = {
+  explanation: string;
+  model?: string;
+};
+
 export async function fetchSummarize(
   title: string,
   content: string,
@@ -57,6 +62,20 @@ export async function fetchSummarize(
     throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<SummarizeResponse>;
+}
+
+export async function fetchExplain(title: string, summary: string): Promise<ExplainResponse> {
+  const endpoint = `${getApiBase()}/api/ai/explain`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, summary }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<ExplainResponse>;
 }
 
 export type MacroWrapResponse = {
