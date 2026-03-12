@@ -1,6 +1,6 @@
 // FILE: frontend/src/ReaderView.tsx
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import type { MergedItem } from "./App";
@@ -113,6 +113,7 @@ function renderMarkdownToHtml(markdown: string): string {
 }
 
 export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
+  const articleRef = useRef<HTMLElement | null>(null);
   const [threads, setThreads] = useState<CommentThread[] | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
@@ -238,6 +239,33 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
     }
   }, [isReddit, isHackerNews, hnCommentId, item.link, commentsRefreshTick]);
 
+  useEffect(() => {
+    const root = articleRef.current;
+    if (!root) return;
+
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+      const target = event.target as Element | null;
+      const anchor = target?.closest("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+
+      const href = anchor.getAttribute("href")?.trim();
+      if (!href || href.startsWith("#")) return;
+      if (anchor.getAttribute("download") != null) return;
+
+      event.preventDefault();
+      onOpenOriginal(anchor.href);
+    };
+
+    root.addEventListener("click", onClick);
+    return () => {
+      root.removeEventListener("click", onClick);
+    };
+  }, [onOpenOriginal, item.id]);
+
   // Strip Reddit RSS footer and unescape \- so list bullets show as -
   const rawDescription = item.description
     ? (isReddit
@@ -284,7 +312,7 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
 
   return (
     <div className="reader">
-      <article className="reader-article">
+      <article ref={articleRef} className="reader-article">
         <h1 className="reader-title">{item.title}</h1>
         <div className="reader-meta">
           <span>{item.sourceName}</span>

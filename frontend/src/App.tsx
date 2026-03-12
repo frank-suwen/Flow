@@ -312,7 +312,8 @@ export default function App() {
 
   const onOpenOriginal = useCallback((url: string) => {
     const y = window.scrollY;
-    readerScrollPositionRef.current = y < 24 ? 0 : y;
+    // On iOS, small offsets can still appear even when visually at top.
+    readerScrollPositionRef.current = y < 120 ? 0 : y;
     readerExternalReturnPendingRef.current = true;
     window.open(url, "_blank", "noopener,noreferrer");
   }, []);
@@ -423,6 +424,7 @@ export default function App() {
       readerExternalReturnPendingRef.current = false;
       clearReaderRestoreTimers();
       const savedPos = readerScrollPositionRef.current;
+      readerScrollPositionRef.current = 0;
       const restore = () => {
         const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
         const clampedPos = Math.min(savedPos, Math.max(0, maxScroll));
