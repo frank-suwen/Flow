@@ -330,46 +330,95 @@ function blindPublishedAtFromCandidateTitle(title: string): string | undefined {
  * Blind pages often embed post body text in script payloads (Next.js flight data).
  * Extract and merge escaped "__linkify-el-*" children text blocks to better reconstruct full body.
  */
-function blindEmbeddedBody(html: string): string | undefined {
-  const blockRe = /\\"__linkify-el-\d+\\",\{[\s\S]*?\\"children\\":\[(.*?)\]\}/g;
-  const chunks: string[] = [];
-  const seenChunkKeys = new Set<string>();
+function extractBlindJsonLdBody(html: string): string | undefined {
+  const scriptRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const candidates: string[] = [];
   let m: RegExpExecArray | null;
-  while ((m = blockRe.exec(html)) !== null) {
-    const raw = m[1] ?? "";
-    if (!raw) continue;
-    const parts: string[] = [];
-    const strRe = /\\"((?:\\\\.|[^"\\])*)\\"/g;
-    let sm: RegExpExecArray | null;
-    while ((sm = strRe.exec(raw)) !== null) {
-      const token = sm[1] ?? "";
-      try {
-        parts.push(JSON.parse(`"${token}"`) as string);
-      } catch {
-        parts.push(token);
+
+  const collect = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) collect(item);
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    for (const [rawKey, value] of Object.entries(obj)) {
+      const key = rawKey.toLowerCase();
+      if (
+        typeof value === "string" &&
+        (key === "articlebody" || key === "text" || key === "description")
+      ) {
+        const cleaned = cleanBlindEmbeddedText(stripHtmlPreserveParagraphs(value));
+        if (cleaned.length >= BLIND_MIN_PREVIEW_CHARS) candidates.push(cleaned);
+      } else {
+        collect(value);
       }
     }
-    let text = parts.join("");
-    // Blind payload often contains escaped \\n sequences; convert them into real newlines.
-    text = text
-      .replace(/\\n/g, "\n")
-      .replace(/\\r/g, "\n")
-      .replace(/\\t/g, " ")
-      .replace(/\r/g, "\n")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n[ \t]+/g, "\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .replace(/[ \t]{2,}/g, " ")
-      .trim();
-    const score = text.replace(/\s+/g, " ").trim().length;
-    if (score < BLIND_MIN_PREVIEW_CHARS) continue;
-    const key = normalizeBlindParagraphKey(text);
-    if (!key || seenChunkKeys.has(key)) continue;
-    seenChunkKeys.add(key);
-    chunks.push(text);
-    // Bound work for very noisy payloads while still capturing multi-block posts.
+  };
+
+  while ((m = scriptRe.exec(html)) !== null) {
+    const rawJson = (m[1] ?? "").trim();
+    if (!rawJson) continue;
+    try {
+      collect(JSON.parse(rawJson));
+    } catch {
+      // Ignore malformed JSON-LD blocks.
+    }
+  }
+
+  if (candidates.length === 0) return undefined;
+  const merged = mergeBlindCandidates(candidates);
+  return merged || candidates[0];
+}
+
+function blindEmbeddedBody(html: string): string | undefined {
+  const blockRes = [
+    /\\"__linkify-el-\d+\\",\{[\s\S]*?\\"children\\":\[(.*?)\]\}/g,
+    /\\"children\\":\[(.*?)\]/g,
+  ];
+  const chunks: string[] = [];
+  const seenChunkKeys = new Set<string>();
+  for (const blockRe of blockRes) {
+    let m: RegExpExecArray | null;
+    while ((m = blockRe.exec(html)) !== null) {
+      const raw = m[1] ?? "";
+      if (!raw) continue;
+      const parts: string[] = [];
+      const strRe = /\\"((?:\\\\.|[^"\\])*)\\"/g;
+      let sm: RegExpExecArray | null;
+      while ((sm = strRe.exec(raw)) !== null) {
+        const token = sm[1] ?? "";
+        try {
+          parts.push(JSON.parse(`"${token}"`) as string);
+        } catch {
+          parts.push(token);
+        }
+      }
+      let text = parts.join("");
+      // Blind payload often contains escaped \\n sequences; convert them into real newlines.
+      text = text
+        .replace(/\\n/g, "\n")
+        .replace(/\\r/g, "\n")
+        .replace(/\\t/g, " ")
+        .replace(/\r/g, "\n")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n[ \t]+/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim();
+      const score = text.replace(/\s+/g, " ").trim().length;
+      if (score < BLIND_MIN_PREVIEW_CHARS) continue;
+      const key = normalizeBlindParagraphKey(text);
+      if (!key || seenChunkKeys.has(key)) continue;
+      seenChunkKeys.add(key);
+      chunks.push(text);
+      // Bound work for very noisy payloads while still capturing multi-block posts.
+      if (chunks.length >= 24) break;
+    }
     if (chunks.length >= 24) break;
   }
+  const jsonLdBody = extractBlindJsonLdBody(html);
+  if (jsonLdBody) chunks.unshift(jsonLdBody);
   if (chunks.length === 0) return undefined;
   const merged = mergeBlindCandidates(chunks);
   return (merged || chunks[0] || "").trim() || undefined;
