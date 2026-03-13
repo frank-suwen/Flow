@@ -678,12 +678,61 @@ function blindFallbackPreviewFromCandidateTitle(title: string): string {
   return cleaned;
 }
 
+function cutBlindHtmlBeforeComments(html: string): string {
+  const markerPatterns: RegExp[] = [
+    /sort by\s*:?\s*(?:top|new|best|old)\b/i,
+    /add a comment\b/i,
+    /hide company name\b/i,
+    /0 credits left\b/i,
+    /select only one answer\b/i,
+  ];
+
+  let cutAt = html.length;
+  for (const marker of markerPatterns) {
+    const m = marker.exec(html);
+    if (m?.index != null && m.index >= 0 && m.index < cutAt) cutAt = m.index;
+  }
+
+  // If no raw-html marker matched, try script/style-stripped HTML and map a nearby
+  // anchor snippet back to original HTML as a best-effort cutoff.
+  if (cutAt === html.length) {
+    const noScriptStyle = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ");
+    let strippedCut = noScriptStyle.length;
+    for (const marker of markerPatterns) {
+      const m = marker.exec(noScriptStyle);
+      if (m?.index != null && m.index >= 0 && m.index < strippedCut) strippedCut = m.index;
+    }
+    if (strippedCut < noScriptStyle.length) {
+      const anchorStart = Math.max(0, strippedCut - 180);
+      const anchorText = noScriptStyle
+        .slice(anchorStart, strippedCut)
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(-120);
+      if (anchorText) {
+        const mapped = html.toLowerCase().indexOf(anchorText.toLowerCase());
+        if (mapped >= 0) cutAt = Math.min(cutAt, mapped + anchorText.length);
+      }
+    }
+  }
+
+  if (cutAt >= html.length) return html;
+  const trimmed = html.slice(0, cutAt);
+  // Safety: do not accept a cutoff that would leave almost no readable content.
+  const readable = stripHtmlPreserveParagraphs(trimmed).trim();
+  if (readable.length < BLIND_MIN_PREVIEW_CHARS) return html;
+  return trimmed;
+}
+
 async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string; channel?: string; publishedAt?: string } | null> {
   try {
     const res = await fetch(link, { headers: BLIND_HEADERS, redirect: "follow" });
     if (!res.ok) return null;
-    const html = await res.text();
-    if (seemsBlindLoginOrBlocked(html, res.url)) return null;
+    const htmlRaw = await res.text();
+    if (seemsBlindLoginOrBlocked(htmlRaw, res.url)) return null;
+    const html = cutBlindHtmlBeforeComments(htmlRaw);
     const title = blindMetaTitle(html);
     const channel = blindMetaChannel(html);
     const publishedAt = blindPublishedAtFromHtml(html);
