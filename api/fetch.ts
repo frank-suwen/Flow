@@ -445,7 +445,7 @@ function cleanBlindEmbeddedText(text: string): string {
     .replace(/\$+[a-z0-9_]+/gi, (token) => (isLikelyMoneyToken(token) ? token : " "))
     .replace(/\$+\d+\b/g, (token) => (isLikelyMoneyToken(token) ? token : " "))
     .replace(/\$L\d+\b/g, " ")
-    .replace(/\b(?:classname|children|data-testid|onclick|fallback|animate-pulse|pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|items-center|justify-center|gap-\d+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|w-\d+|h-\d+)\b/gi, " ")
+    .replace(/\b(?:classname|children|data-testid|onclick|fallback|animate-pulse|pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|items-center|justify-center|gap-\d+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\[[^\]]+\]|max-w-\[[^\]]+\]|max-h-\[[^\]]+\]|min-w-\[[^\]]+\]|min-h-\[[^\]]+\]|w-full(?:children)?|h-full|aspect-video|object-cover|placeholder|modetfillsizes|max-width|min-width|100vw|viewbox)\b/gi, " ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/[ \t]{2,}/g, " ")
@@ -568,10 +568,13 @@ function looksBlindUiNoiseParagraph(text: string): boolean {
   if (/^add a comment$/.test(lower)) score += 2;
   if (/^post$/.test(lower)) score += 2;
   if (/_next\/static\/chunks\//.test(lower)) score += 3;
+  if (/cloudfront\.net\/link\//.test(lower)) score += 2;
   if (/next-error-h1|next-error/.test(lower)) score += 2;
   if (/page could not be found/.test(lower)) score += 3;
   if (/childrenpostchildrenslug|childrenslug/.test(lower)) score += 3;
   if (/^\{.*(?:color|background|margin|rgba|@media).*}$/.test(lower)) score += 3;
+  if (/(?:^|\s)(?:max-w-\[[^\]]+\]|max-h-\[[^\]]+\]|min-w-\[[^\]]+\]|min-h-\[[^\]]+\]|w-full(?:children)?|h-full|aspect-video|object-cover|items-center|justify-center|gap-\d+|rounded-[\w-]+|placeholder|classname|viewbox|100vw)(?:\s|$)/.test(lower)) score += 2;
+  if (/class(?:name)?|modetfillsizes|max-width|min-width/.test(lower)) score += 2;
 
   // Common poll option rows such as "4k", "5k", "$6k".
   if (/^\$?\d+(?:\.\d+)?k$/.test(lower)) score += 1;
@@ -660,7 +663,17 @@ function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
       }
       const key = normalizeBlindParagraphKey(p);
       if (!key || seen.has(key)) continue;
-      if (out.some((existing) => isNearDuplicateBlindParagraph(existing, p))) continue;
+      const dupIdx = out.findIndex((existing) => isNearDuplicateBlindParagraph(existing, p));
+      if (dupIdx >= 0) {
+        const existing = out[dupIdx] ?? "";
+        // If a lower-priority candidate provides a meaningfully fuller paragraph,
+        // prefer it over the shorter/partial version.
+        if (p.length > existing.length * 1.12) {
+          out[dupIdx] = p;
+          seen.add(key);
+        }
+        continue;
+      }
       seen.add(key);
       out.push(p);
     }
