@@ -426,7 +426,8 @@ function blindEmbeddedBody(html: string): string | undefined {
 
 function cleanBlindEmbeddedText(text: string): string {
   return text
-    .replace(/\$+\w+/g, " ")
+    // Strip placeholder-like "$token" artifacts, but keep real money values like "$260k".
+    .replace(/\$+(?=[A-Za-z_])[A-Za-z_][A-Za-z0-9_]*/g, " ")
     .replace(/\$L\d+\b/g, " ")
     .replace(/\b(?:className|children|data-testid|onClick|fallback|animate-pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\d+)\b/gi, " ")
     .replace(/[ \t]+\n/g, "\n")
@@ -438,7 +439,7 @@ function cleanBlindEmbeddedText(text: string): string {
 
 function looksBlindPlaceholderHeavy(text: string): boolean {
   const refs = (text.match(/\$L\d+\b/g) ?? []).length;
-  const dollarTokens = (text.match(/\$+\w+/g) ?? []).length;
+  const dollarTokens = (text.match(/\$+(?=[A-Za-z_])[A-Za-z_][A-Za-z0-9_]*/g) ?? []).length;
   const uiNoiseTokens = (
     text.match(/\b(?:className|children|data-testid|onClick|fallback|animate-pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\d+)\b/gi) ?? []
   ).length;
@@ -562,17 +563,38 @@ function looksBlindUiNoiseParagraph(text: string): boolean {
   return score >= 2;
 }
 
+function looksBlindCommentParagraph(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  const lower = t.toLowerCase();
+  let score = 0;
+
+  if (/(^|\n)\s*sort by\s*:\s*(?:top|new|best|old)\b/i.test(lower)) score += 3;
+  if (/(^|\n)\s*add a comment\b/i.test(lower)) score += 3;
+  if (/(^|\n)\s*hide company name\b/i.test(lower)) score += 2;
+  if (/(^|\n)\s*0 credits left\b/i.test(lower)) score += 2;
+  if (/(^|\n)\s*reply\b/i.test(lower)) score += 2;
+  if (/(^|\n)\s*post\b/i.test(lower)) score += 2;
+
+  // Typical comment card meta: "Company • user • 3d"
+  if (/\b[\w& .-]+\s*•\s*[\w_.-]{2,}\s*•\s*\d+\s*[smhdw]\b/i.test(t)) score += 3;
+  // Like/reply action row patterns.
+  if (/(^|\n)\s*\d+\s*(?:pts?|likes?|upvotes?)\b/i.test(lower)) score += 2;
+
+  return score >= 3;
+}
+
 function stripBlindCommentSection(text: string): string {
   const input = text.trim();
   if (!input) return input;
 
   const markerPatterns: RegExp[] = [
-    /\nsort by\s*:\s*(?:top|new|best|old)\b/i,
-    /\nadd a comment\b/i,
-    /\nhide company name\b/i,
-    /\n0 credits left\b/i,
-    /\nselect only one answer\b/i,
-    /\npost\b/i,
+    /(^|\n)\s*sort by\s*:\s*(?:top|new|best|old)\b/i,
+    /(^|\n)\s*add a comment\b/i,
+    /(^|\n)\s*hide company name\b/i,
+    /(^|\n)\s*0 credits left\b/i,
+    /(^|\n)\s*select only one answer\b/i,
+    /(^|\n)\s*post\b/i,
   ];
 
   let cutAt = input.length;
@@ -606,7 +628,12 @@ function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
     const parts = candidate
       .split(/\n{2,}/)
       .map((p) => p.trim())
-      .filter((p) => (p.length >= 20 || isMeaningfulBlindShortParagraph(p)) && !looksBlindUiNoiseParagraph(p));
+      .filter(
+        (p) =>
+          (p.length >= 20 || isMeaningfulBlindShortParagraph(p)) &&
+          !looksBlindUiNoiseParagraph(p) &&
+          !looksBlindCommentParagraph(p)
+      );
     for (const p of parts) {
       const key = normalizeBlindParagraphKey(p);
       if (!key || seen.has(key)) continue;
