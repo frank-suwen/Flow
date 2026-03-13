@@ -589,11 +589,12 @@ function stripBlindCommentSection(text: string): string {
   if (!input) return input;
 
   const markerPatterns: RegExp[] = [
-    /(^|\n)\s*sort by\s*:\s*(?:top|new|best|old)\b/i,
+    /(^|\n)\s*sort by\s*:?\s*(?:top|new|best|old)\b/i,
     /(^|\n)\s*add a comment\b/i,
     /(^|\n)\s*hide company name\b/i,
     /(^|\n)\s*0 credits left\b/i,
     /(^|\n)\s*select only one answer\b/i,
+    /(^|\n)\s*\d+\s+\d+\s+\d+(?:\.\d+)?[kmb]?\b/i,
     /(^|\n)\s*post\b/i,
   ];
 
@@ -625,22 +626,27 @@ function mergeBlindCandidates(candidatesInPriorityOrder: string[]): string {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const candidate of candidatesInPriorityOrder) {
+    let reachedCommentSection = false;
     const parts = candidate
       .split(/\n{2,}/)
       .map((p) => p.trim())
       .filter(
         (p) =>
           (p.length >= 20 || isMeaningfulBlindShortParagraph(p)) &&
-          !looksBlindUiNoiseParagraph(p) &&
-          !looksBlindCommentParagraph(p)
+          !looksBlindUiNoiseParagraph(p)
       );
     for (const p of parts) {
+      if (looksBlindCommentParagraph(p)) {
+        reachedCommentSection = true;
+        break;
+      }
       const key = normalizeBlindParagraphKey(p);
       if (!key || seen.has(key)) continue;
       if (out.some((existing) => isNearDuplicateBlindParagraph(existing, p))) continue;
       seen.add(key);
       out.push(p);
     }
+    if (reachedCommentSection) break;
   }
   // Guard against trailing duplicate introduced by lower-priority candidates.
   if (out.length >= 2) {
