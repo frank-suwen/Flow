@@ -374,7 +374,6 @@ function extractBlindJsonLdBody(html: string): string | undefined {
 function blindEmbeddedBody(html: string): string | undefined {
   const blockRes = [
     /\\"__linkify-el-\d+\\",\{[\s\S]*?\\"children\\":\[(.*?)\]\}/g,
-    /\\"children\\":\[(.*?)\]/g,
   ];
   const chunks: string[] = [];
   const seenChunkKeys = new Set<string>();
@@ -424,12 +423,29 @@ function blindEmbeddedBody(html: string): string | undefined {
   return (merged || chunks[0] || "").trim() || undefined;
 }
 
+function isLikelyMoneyToken(token: string): boolean {
+  return /^\$+\d+(?:\.\d+)?(?:[kmb])?$/i.test(token.trim());
+}
+
+function countPlaceholderDollarTokens(text: string): number {
+  const tokens = text.match(/\$+[A-Za-z0-9_]+/g) ?? [];
+  let count = 0;
+  for (const token of tokens) {
+    if (isLikelyMoneyToken(token)) continue;
+    count += 1;
+  }
+  return count;
+}
+
 function cleanBlindEmbeddedText(text: string): string {
   return text
     // Strip placeholder-like "$token" artifacts, but keep real money values like "$260k".
-    .replace(/\$+(?=[A-Za-z_])[A-Za-z_][A-Za-z0-9_]*/g, " ")
+    .replace(/\$+\d+[a-z][a-z0-9_]*/gi, " ")
+    .replace(/\$+[a-z_][a-z0-9_]*/gi, " ")
+    .replace(/\$+[a-z0-9_]+/gi, (token) => (isLikelyMoneyToken(token) ? token : " "))
+    .replace(/\$+\d+\b/g, (token) => (isLikelyMoneyToken(token) ? token : " "))
     .replace(/\$L\d+\b/g, " ")
-    .replace(/\b(?:className|children|data-testid|onClick|fallback|animate-pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\d+)\b/gi, " ")
+    .replace(/\b(?:classname|children|data-testid|onclick|fallback|animate-pulse|pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|items-center|justify-center|gap-\d+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|w-\d+|h-\d+)\b/gi, " ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/[ \t]{2,}/g, " ")
@@ -439,9 +455,9 @@ function cleanBlindEmbeddedText(text: string): string {
 
 function looksBlindPlaceholderHeavy(text: string): boolean {
   const refs = (text.match(/\$L\d+\b/g) ?? []).length;
-  const dollarTokens = (text.match(/\$+(?=[A-Za-z_])[A-Za-z_][A-Za-z0-9_]*/g) ?? []).length;
+  const dollarTokens = countPlaceholderDollarTokens(text);
   const uiNoiseTokens = (
-    text.match(/\b(?:className|children|data-testid|onClick|fallback|animate-pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|h-\d+)\b/gi) ?? []
+    text.match(/\b(?:classname|children|data-testid|onclick|fallback|animate-pulse|pulse|rounded-[\w-]+|bg-[\w-]+|text-[\w-]+|items-center|justify-center|gap-\d+|flex(?:-[\w-]+)?|border(?:-[\w-]+)?|w-\[[^\]]+\]|w-\d+|h-\d+)\b/gi) ?? []
   ).length;
   const words = text.split(/\s+/).filter(Boolean).length || 1;
   return (
@@ -569,7 +585,7 @@ function looksBlindCommentParagraph(text: string): boolean {
   const lower = t.toLowerCase();
   let score = 0;
 
-  if (/(^|\n)\s*sort by\s*:\s*(?:top|new|best|old)\b/i.test(lower)) score += 3;
+  if (/(^|\n)\s*sort by\s*:?\s*(?:top|new|best|old)\b/i.test(lower)) score += 3;
   if (/(^|\n)\s*add a comment\b/i.test(lower)) score += 3;
   if (/(^|\n)\s*hide company name\b/i.test(lower)) score += 2;
   if (/(^|\n)\s*0 credits left\b/i.test(lower)) score += 2;
@@ -594,7 +610,7 @@ function stripBlindCommentSection(text: string): string {
     /(^|\n)\s*hide company name\b/i,
     /(^|\n)\s*0 credits left\b/i,
     /(^|\n)\s*select only one answer\b/i,
-    /(^|\n)\s*\d+\s+\d+\s+\d+(?:\.\d+)?[kmb]?\b/i,
+    /(^|\n)\s*\d[\d,]*\s+\d[\d,]*\s+\d[\d,]*(?:\.\d+)?[kmb]?\b/i,
     /(^|\n)\s*post\b/i,
   ];
 
@@ -617,8 +633,10 @@ function stripBlindCommentSection(text: string): string {
     }
   }
 
-  const trimmed = input.slice(0, cutAt).trim();
-  if (trimmed.length >= BLIND_MIN_PREVIEW_CHARS) return trimmed;
+  if (cutAt < input.length) {
+    const trimmed = input.slice(0, cutAt).trim();
+    if (trimmed.length >= 20) return trimmed;
+  }
   return input;
 }
 
