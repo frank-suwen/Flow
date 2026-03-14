@@ -203,7 +203,7 @@ const BLIND_CANDIDATE_SCAN_MAX = 60;
 const BLIND_DEEP_FETCH_MAX = 40;
 const BLIND_OUTPUT_MAX = 25;
 const BLIND_DEEP_FETCH_CONCURRENCY = 5;
-const BLIND_MIN_PREVIEW_CHARS = 50;
+const BLIND_MIN_PREVIEW_CHARS = 35;
 const BLIND_PREVIEW_MAX_CHARS = 5000;
 
 function extractBlindCandidates(html: string, sourceUrl: string): { title: string; link: string }[] {
