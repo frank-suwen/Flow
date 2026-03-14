@@ -5,6 +5,7 @@
 
 import { GEMINI_BASE, GEMINI_MODELS } from "./models";
 declare const process: { env: Record<string, string | undefined> };
+const MAX_ATTEMPTS_PER_MODEL = 2;
 
 function looksLikeQuotaError(status: number, details: string): boolean {
   if (status === 429) return true;
@@ -40,6 +41,15 @@ function looksLikeTemporaryServiceError(status: number, details: string): boolea
     d.includes("backend error") ||
     d.includes("internal error")
   );
+}
+
+function looksTruncated(text: string): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  if (!/[.!?]"?$/.test(t)) return true;
+  const opens = (t.match(/\(/g) ?? []).length;
+  const closes = (t.match(/\)/g) ?? []).length;
+  return opens !== closes;
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -90,47 +100,68 @@ export async function POST(request: Request): Promise<Response> {
 
     const errors: string[] = [];
     for (const model of GEMINI_MODELS) {
-      const url = `${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 1200, temperature: 0.35 },
-        }),
-      });
-
-      if (!res.ok) {
-        const errText = await res.text();
-        const details = errText.slice(0, 500);
-        errors.push(`${model}: ${details}`);
-        if (
-          looksLikeQuotaError(res.status, details) ||
-          looksLikeModelUnavailableError(res.status, details) ||
-          looksLikeTemporaryServiceError(res.status, details)
-        ) continue;
-        return new Response(JSON.stringify({ error: "Gemini API error", details }), {
-          status: 502,
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_MODEL; attempt++) {
+        const url = `${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: "POST",
           headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              maxOutputTokens: attempt === 1 ? 1200 : 1700,
+              temperature: attempt === 1 ? 0.35 : 0.25,
+            },
+          }),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          const details = errText.slice(0, 500);
+          errors.push(`${model} (attempt ${attempt}): ${details}`);
+          if (
+            looksLikeQuotaError(res.status, details) ||
+            looksLikeModelUnavailableError(res.status, details) ||
+            looksLikeTemporaryServiceError(res.status, details)
+          ) break;
+          return new Response(JSON.stringify({ error: "Gemini API error", details }), {
+            status: 502,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        const data = (await res.json()) as {
+          candidates?: Array<{
+            finishReason?: string;
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+        };
+        const parts = data.candidates?.[0]?.content?.parts ?? [];
+        const explanation = parts
+          .map((p) => (typeof p.text === "string" ? p.text : ""))
+          .join("")
+          .trim();
+        if (!explanation) {
+          errors.push(`${model} (attempt ${attempt}): Empty response from Gemini`);
+          continue;
+        }
+
+        const finishReason = (data.candidates?.[0]?.finishReason ?? "").toUpperCase();
+        const likelyCutByTokens = finishReason.includes("MAX_TOKENS");
+        if (likelyCutByTokens || looksTruncated(explanation)) {
+          errors.push(
+            `${model} (attempt ${attempt}): Truncated output detected${finishReason ? ` (${finishReason})` : ""}`
+          );
+          if (attempt < MAX_ATTEMPTS_PER_MODEL) continue;
+        }
+
+        return new Response(JSON.stringify({ explanation, model }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "private, no-store",
+          },
         });
       }
-
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const explanation = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
-      if (!explanation) {
-        errors.push(`${model}: Empty response from Gemini`);
-        continue;
-      }
-
-      return new Response(JSON.stringify({ explanation, model }), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "private, no-store",
-        },
-      });
     }
 
     return new Response(
