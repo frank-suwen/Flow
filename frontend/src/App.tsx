@@ -37,6 +37,7 @@ export type MergedItem = FeedItem & { sourceName: string; sourceId: string };
 const MAX_FEED_ITEMS = 25;
 const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
+const REFRESH_COOLDOWN_MS = 20_000;
 
 function escapeHtml(s: string): string {
   return s
@@ -109,6 +110,7 @@ export default function App() {
     skipped: number;
     failed: number;
   } | null>(null);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [showSources, setShowSources] = useState(false);
   const [viewingItem, setViewingItem] = useState<MergedItem | null>(null);
   const listScrollPositionRef = useRef(0);
@@ -130,9 +132,31 @@ export default function App() {
     setReadStatsBySource(loadReadStatsBySource(sources.map((s) => s.id)));
   }, [sources]);
 
+  useEffect(() => {
+    if (!refreshNotice) return;
+    const id = window.setTimeout(() => setRefreshNotice(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [refreshNotice]);
+
   const onRefresh = useCallback(async () => {
+    if (loading) {
+      setRefreshNotice("Refresh in progress. Please wait...");
+      return;
+    }
+    if (lastRefreshedAt != null) {
+      const elapsed = Date.now() - lastRefreshedAt;
+      if (elapsed < REFRESH_COOLDOWN_MS) {
+        const elapsedSec = Math.max(1, Math.floor(elapsed / 1000));
+        const remainingSec = Math.max(1, Math.ceil((REFRESH_COOLDOWN_MS - elapsed) / 1000));
+        setRefreshNotice(
+          `Last refresh was ${elapsedSec}s ago. Please try again in ${remainingSec}s.`
+        );
+        return;
+      }
+    }
     const shouldPinToTopAfterRefresh = window.scrollY < 140;
     setLoading(true);
+    setRefreshNotice(null);
     const nextErrors: Record<string, string> = {};
     const nextSummary = { updated: 0, cached: 0, skipped: 0, failed: 0 };
     const results: { sourceId: string; sourceName: string; items: FeedItem[] }[] = [];
@@ -286,7 +310,7 @@ export default function App() {
         window.scrollTo({ top: 0, left: 0, behavior: "auto" });
       }, 120);
     }
-  }, [sources, hiddenIds]);
+  }, [sources, hiddenIds, loading, lastRefreshedAt]);
 
   const onHide = useCallback((id: string) => {
     setHiddenIds(addHiddenId(hiddenIds, id));
@@ -479,6 +503,7 @@ export default function App() {
         loading={loading}
         lastRefreshedAt={lastRefreshedAt}
         refreshSummary={refreshSummary}
+        refreshNotice={refreshNotice}
       />
       {perSourceErrors && Object.keys(perSourceErrors).length > 0 && (
         <div className="errors">

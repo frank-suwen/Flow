@@ -16,6 +16,7 @@ type Props = {
   onRefresh: () => void;
   loading: boolean;
   lastRefreshedAt: number | null;
+  refreshNotice: string | null;
   refreshSummary: {
     updated: number;
     cached: number;
@@ -32,7 +33,7 @@ function relativeSince(ts: number): string {
   return `${Math.floor(diff / 86_400_000)}d ago`;
 }
 
-export function Header({ storyCount, onRefresh, loading, lastRefreshedAt, refreshSummary }: Props) {
+export function Header({ storyCount, onRefresh, loading, lastRefreshedAt, refreshNotice, refreshSummary }: Props) {
   const refreshText = loading
     ? "Refreshing sources..."
     : lastRefreshedAt
@@ -55,6 +56,11 @@ export function Header({ storyCount, onRefresh, loading, lastRefreshedAt, refres
           {storyCount === 0 ? "No stories yet" : `${storyCount} ${storyCount === 1 ? "story" : "stories"} for you`}
         </p>
         <p className="header-refresh-meta">{refreshText}</p>
+        {refreshNotice && (
+          <p className="header-refresh-notice" aria-live="polite">
+            {refreshNotice}
+          </p>
+        )}
         {summaryParts.length > 0 && (
           <p className="header-refresh-summary">{summaryParts.join(" · ")}</p>
         )}

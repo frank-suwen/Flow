@@ -718,34 +718,31 @@ function cutBlindHtmlBeforeComments(html: string): string {
     /select only one answer\b/i,
   ];
 
-  let cutAt = html.length;
+  // Only match markers on script/style-stripped HTML.
+  // Raw HTML can contain comment-ui strings inside embedded payloads very early,
+  // which causes false-positive truncation of the post body.
+  const noScriptStyle = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ");
+  let strippedCut = noScriptStyle.length;
   for (const marker of markerPatterns) {
-    const m = marker.exec(html);
-    if (m?.index != null && m.index >= 0 && m.index < cutAt) cutAt = m.index;
+    const m = marker.exec(noScriptStyle);
+    if (m?.index != null && m.index >= 0 && m.index < strippedCut) strippedCut = m.index;
   }
 
-  // If no raw-html marker matched, try script/style-stripped HTML and map a nearby
-  // anchor snippet back to original HTML as a best-effort cutoff.
-  if (cutAt === html.length) {
-    const noScriptStyle = html
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ");
-    let strippedCut = noScriptStyle.length;
-    for (const marker of markerPatterns) {
-      const m = marker.exec(noScriptStyle);
-      if (m?.index != null && m.index >= 0 && m.index < strippedCut) strippedCut = m.index;
-    }
-    if (strippedCut < noScriptStyle.length) {
-      const anchorStart = Math.max(0, strippedCut - 180);
-      const anchorText = noScriptStyle
-        .slice(anchorStart, strippedCut)
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(-120);
-      if (anchorText) {
-        const mapped = html.toLowerCase().indexOf(anchorText.toLowerCase());
-        if (mapped >= 0) cutAt = Math.min(cutAt, mapped + anchorText.length);
-      }
+  let cutAt = html.length;
+  // Conservative threshold: only cut if there is already substantial pre-marker content.
+  if (strippedCut < noScriptStyle.length && strippedCut > 700) {
+    const anchorStart = Math.max(0, strippedCut - 220);
+    const anchorText = noScriptStyle
+      .slice(anchorStart, strippedCut)
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(-140);
+    if (anchorText) {
+      // Prefer the last match to avoid cutting at an earlier repeated snippet.
+      const mapped = html.toLowerCase().lastIndexOf(anchorText.toLowerCase());
+      if (mapped >= 0) cutAt = Math.min(cutAt, mapped + anchorText.length);
     }
   }
 

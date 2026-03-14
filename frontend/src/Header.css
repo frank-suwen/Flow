@@ -47,6 +47,12 @@
   opacity: 0.92;
 }
 
+.header-refresh-notice {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
 .header-refresh {
   flex-shrink: 0;
   display: flex;
