@@ -326,6 +326,16 @@ function blindPublishedAtFromCandidateTitle(title: string): string | undefined {
   return new Date(Date.now() - amount * ms).toISOString();
 }
 
+function looksBlindMetaBoilerplate(text: string): boolean {
+  const lower = text.trim().toLowerCase();
+  if (!lower) return false;
+  return (
+    lower.includes("discussions regarding the tech industry") ||
+    lower.includes("related news, events, and companies") ||
+    lower.includes("career advices and questions welcome")
+  );
+}
+
 /**
  * Blind pages often embed post body text in script payloads (Next.js flight data).
  * Extract and merge escaped "__linkify-el-*" children text blocks to better reconstruct full body.
@@ -778,11 +788,22 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
       (!embeddedRawHeavy || embeddedRich || embeddedDominatesBody) &&
       (!embeddedCleanHeavy || embeddedRich || embeddedDominatesBody || !bodyRich);
     const embeddedCandidate = embeddedUsable ? embedded : "";
-    const metaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
+    const rawMetaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
+    const metaCandidate =
+      rawMetaCandidate && !looksBlindMetaBoilerplate(rawMetaCandidate) ? rawMetaCandidate : "";
     const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
-    const candidates = [bodyCandidate, embeddedCandidate, metaCandidate].filter(Boolean);
+    const primaryCandidates = [bodyCandidate, embeddedCandidate].filter(Boolean);
+    const primaryText = mergeBlindCandidates(primaryCandidates);
+    const primaryParagraphs = primaryText
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean).length;
+    const primaryRich = primaryText.length >= 120 || primaryParagraphs >= 2;
+    const candidates = primaryRich
+      ? primaryCandidates
+      : [...primaryCandidates, metaCandidate].filter(Boolean);
     let text = mergeBlindCandidates(candidates);
-    if (!text) text = (bodyCandidate || embeddedCandidate || metaCandidate).trim();
+    if (!text) text = (primaryText || bodyCandidate || embeddedCandidate || metaCandidate).trim();
     text = stripBlindCommentSection(text);
 
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
