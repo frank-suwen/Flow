@@ -336,6 +336,27 @@ function looksBlindMetaBoilerplate(text: string): boolean {
   );
 }
 
+function cleanBlindMetaDescription(text: string): string {
+  const input = text.trim();
+  if (!input) return input;
+  const chunks = input
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const cleaned = chunks
+    .map((chunk) =>
+      chunk
+        .replace(/discussions regarding the tech industry\.?/gi, " ")
+        .replace(/related news,\s*events,\s*and companies\.?/gi, " ")
+        .replace(/career advices?\s*and questions welcome\.?/gi, " ")
+        .replace(/\s{2,}/g, " ")
+        .replace(/^[,.;:\-\s]+|[,.;:\-\s]+$/g, "")
+        .trim()
+    )
+    .filter((chunk) => chunk.length >= 20);
+  return cleaned.join("\n\n").trim();
+}
+
 /**
  * Blind pages often embed post body text in script payloads (Next.js flight data).
  * Extract and merge escaped "__linkify-el-*" children text blocks to better reconstruct full body.
@@ -498,6 +519,69 @@ function looksBlindEmbeddedRich(text: string): boolean {
     sentenceCount >= 6 ||
     socialCount >= 2
   );
+}
+
+function looksBlindLinkDominatedPreview(text: string): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  const paragraphs = t
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return true;
+  const urlOnlyParagraphs = paragraphs.filter((p) => /^https?:\/\/\S+$/i.test(p)).length;
+  const urlMatches = t.match(/https?:\/\/\S+/gi) ?? [];
+  const urlChars = urlMatches.reduce((sum, u) => sum + u.length, 0);
+  if (urlOnlyParagraphs >= 1 && paragraphs.length <= 2) return true;
+  return blindParagraphCount(t) <= 1 && urlChars >= Math.max(40, Math.floor(t.length * 0.45));
+}
+
+function isBlindPreviewWeak(text: string): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  return blindParagraphCount(t) < 2 || looksBlindLinkDominatedPreview(t);
+}
+
+function shouldUseBlindRescuePreview(current: string, rescue: string): boolean {
+  const cur = current.trim();
+  const nxt = rescue.trim();
+  if (!nxt || nxt === cur) return false;
+
+  const curLen = cur.length;
+  const nxtLen = nxt.length;
+  const curParagraphs = blindParagraphCount(cur);
+  const nxtParagraphs = blindParagraphCount(nxt);
+  const curWeak = isBlindPreviewWeak(cur);
+  const nxtWeak = isBlindPreviewWeak(nxt);
+
+  if (nxtWeak && !curWeak) return false;
+  if (nxtParagraphs > curParagraphs) return true;
+  if (nxtLen >= curLen + 60) return true;
+  if (curWeak && !nxtWeak && nxtLen >= BLIND_MIN_PREVIEW_CHARS) return true;
+  return false;
+}
+
+function buildBlindPreviewCandidates(html: string): { bodyCandidate: string; embeddedCandidate: string; metaCandidate: string } {
+  const embeddedRaw = blindEmbeddedBody(html) ?? "";
+  const embedded = cleanBlindEmbeddedText(embeddedRaw);
+  const meta = cleanBlindMetaDescription((blindMetaDescription(html) ?? "").trim());
+  const body = blindBodyPreview(html).trim();
+  const embeddedRawHeavy = looksBlindPlaceholderHeavy(embeddedRaw);
+  const embeddedCleanHeavy = looksBlindPlaceholderHeavy(embedded);
+  const embeddedRich = looksBlindEmbeddedRich(embedded);
+  const bodyRich = looksBlindEmbeddedRich(body);
+  const embeddedDominatesBody = embedded.length >= Math.max(BLIND_MIN_PREVIEW_CHARS * 3, body.length + 180);
+  const embeddedUsable =
+    embedded.length >= BLIND_MIN_PREVIEW_CHARS &&
+    (!embeddedRawHeavy || embeddedRich || embeddedDominatesBody) &&
+    (!embeddedCleanHeavy || embeddedRich || embeddedDominatesBody || !bodyRich);
+
+  const embeddedCandidate = embeddedUsable ? embedded : "";
+  const rawMetaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
+  const metaCandidate =
+    rawMetaCandidate && !looksBlindMetaBoilerplate(rawMetaCandidate) ? rawMetaCandidate : "";
+  const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
+  return { bodyCandidate, embeddedCandidate, metaCandidate };
 }
 
 function countBlindSocialTokens(text: string): number {
@@ -774,24 +858,7 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     const title = blindMetaTitle(html);
     const channel = blindMetaChannel(html);
     const publishedAt = blindPublishedAtFromHtml(html);
-    const embeddedRaw = blindEmbeddedBody(html) ?? "";
-    const embedded = cleanBlindEmbeddedText(embeddedRaw);
-    const meta = (blindMetaDescription(html) ?? "").trim();
-    const body = blindBodyPreview(html).trim();
-    const embeddedRawHeavy = looksBlindPlaceholderHeavy(embeddedRaw);
-    const embeddedCleanHeavy = looksBlindPlaceholderHeavy(embedded);
-    const embeddedRich = looksBlindEmbeddedRich(embedded);
-    const bodyRich = looksBlindEmbeddedRich(body);
-    const embeddedDominatesBody = embedded.length >= Math.max(BLIND_MIN_PREVIEW_CHARS * 3, body.length + 180);
-    const embeddedUsable =
-      embedded.length >= BLIND_MIN_PREVIEW_CHARS &&
-      (!embeddedRawHeavy || embeddedRich || embeddedDominatesBody) &&
-      (!embeddedCleanHeavy || embeddedRich || embeddedDominatesBody || !bodyRich);
-    const embeddedCandidate = embeddedUsable ? embedded : "";
-    const rawMetaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
-    const metaCandidate =
-      rawMetaCandidate && !looksBlindMetaBoilerplate(rawMetaCandidate) ? rawMetaCandidate : "";
-    const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
+    const { bodyCandidate, embeddedCandidate, metaCandidate } = buildBlindPreviewCandidates(html);
     const primaryCandidates = [bodyCandidate, embeddedCandidate].filter(Boolean);
     const primaryText = mergeBlindCandidates(primaryCandidates);
     const primaryParagraphs = primaryText
@@ -805,6 +872,33 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     let text = mergeBlindCandidates(candidates);
     if (!text) text = (primaryText || bodyCandidate || embeddedCandidate || metaCandidate).trim();
     text = stripBlindCommentSection(text);
+
+    if (isBlindPreviewWeak(text)) {
+      const rescue = buildBlindPreviewCandidates(htmlRaw);
+      const rescuePrimaryCandidates = [rescue.bodyCandidate, rescue.embeddedCandidate].filter(Boolean);
+      const rescuePrimaryText = mergeBlindCandidates(rescuePrimaryCandidates);
+      const rescuePrimaryParagraphs = rescuePrimaryText
+        .split(/\n{2,}/)
+        .map((p) => p.trim())
+        .filter(Boolean).length;
+      const rescuePrimaryRich = rescuePrimaryText.length >= 120 || rescuePrimaryParagraphs >= 2;
+      const rescueCandidates = rescuePrimaryRich
+        ? rescuePrimaryCandidates
+        : [...rescuePrimaryCandidates, rescue.metaCandidate].filter(Boolean);
+      let rescueText = mergeBlindCandidates(rescueCandidates);
+      if (!rescueText) {
+        rescueText = (
+          rescuePrimaryText ||
+          rescue.bodyCandidate ||
+          rescue.embeddedCandidate ||
+          rescue.metaCandidate
+        ).trim();
+      }
+      rescueText = stripBlindCommentSection(rescueText);
+      if (shouldUseBlindRescuePreview(text, rescueText)) {
+        text = rescueText;
+      }
+    }
 
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
     if (text.length < BLIND_MIN_PREVIEW_CHARS) return null;
