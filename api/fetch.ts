@@ -242,10 +242,33 @@ function blindTextWithSocialMarkers(html: string): string {
   const withAnchors = html.replace(
     /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
     (_full, href: string, inner: string) => {
+      const hrefRaw = String(href ?? "").trim();
+      const hrefLc = hrefRaw.toLowerCase();
+      const fallbackLinkText = (() => {
+        if (!hrefRaw) return null;
+        if (/^(?:#|javascript:|mailto:|tel:)/i.test(hrefRaw)) return null;
+        try {
+          const parsed = hrefRaw.startsWith("http")
+            ? new URL(hrefRaw)
+            : new URL(hrefRaw, "https://www.teamblind.com");
+          const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+          const path = parsed.pathname || "/";
+          const pathLc = path.toLowerCase();
+          const isBlindHost = host === "teamblind.com";
+          const isBlindPostLikePath = /^\/(?:[a-z]{2}\/)?s\/[a-z0-9_-]+/i.test(path) || /\/post\//i.test(pathLc);
+          const isExternalContentLink = host !== "" && !isBlindHost;
+          if (!isBlindPostLikePath && !isExternalContentLink) return null;
+          if (isBlindHost && isBlindPostLikePath) {
+            return `${parsed.host}${path}${parsed.search ?? ""}`.trim();
+          }
+          return parsed.toString();
+        } catch {
+          return null;
+        }
+      })();
       const visible = stripHtmlPreserveParagraphs(inner).replace(/\s+/g, " ").trim();
-      if (!visible) return " ";
+      if (!visible) return fallbackLinkText ? ` ${fallbackLinkText} ` : " ";
       if (/^[#@]/.test(visible)) return ` ${visible} `;
-      const hrefLc = String(href ?? "").toLowerCase();
       const looksTagPath = /\/(?:tag|tags|topic|topics|hashtag|hashtags)\//.test(hrefLc);
       const looksMentionPath = /\/(?:@|u\/|user\/|users\/|profile\/|people\/)/.test(hrefLc);
       if (looksTagPath) return ` #${visible.replace(/^#+/, "")} `;
