@@ -1027,8 +1027,11 @@ async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
           id: stableId(sourceUrl, c.link),
           title: extracted?.title ?? c.title,
           link: c.link,
-          publishedAt: extracted?.publishedAt ?? blindPublishedAtFromCandidateTitle(c.title) ?? new Date().toISOString(),
-          description: preview.slice(0, 3000),
+          publishedAt:
+            extracted?.publishedAt ??
+            blindPublishedAtFromCandidateTitle(c.title) ??
+            new Date().toISOString(),
+          description: preview.slice(0, BLIND_PREVIEW_MAX_CHARS),
           sourceDetail: extracted?.channel ?? blindChannelFromCandidateTitle(c.title),
         },
       });
