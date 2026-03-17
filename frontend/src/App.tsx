@@ -68,6 +68,13 @@ function mergeAndSort(
   );
 }
 
+/** Display order: oldest first within the given list (e.g. after taking top N newest). */
+function sortFeedOldestFirst(items: MergedItem[]): MergedItem[] {
+  return [...items].sort(
+    (a, b) => new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime()
+  );
+}
+
 function relativeTime(iso: string): string {
   const d = new Date(iso);
   const now = Date.now();
@@ -94,9 +101,10 @@ export default function App() {
   const [items, setItems] = useState<MergedItem[]>(() => {
     const cached = loadCachedItems();
     const hidden = loadHiddenIds();
-    return cached
+    const filtered = cached
       .filter((i) => !hidden.has(i.id))
       .map((i) => ({ ...i, sourceId: i.sourceId ?? "" }));
+    return sortFeedOldestFirst(filtered);
   });
   const [readStatsBySource, setReadStatsBySource] = useState<Record<string, SourceReadStats>>(() =>
     loadReadStatsBySource(loadSources().map((s) => s.id))
@@ -295,11 +303,12 @@ export default function App() {
       }
     }
     const merged = mergeAndSort(results, hiddenIds);
-    const capped = merged.slice(0, MAX_FEED_ITEMS);
-    setItems(capped);
-    saveCachedItems(capped);
+    const topNewest = merged.slice(0, MAX_FEED_ITEMS);
+    const displayItems = sortFeedOldestFirst(topNewest);
+    setItems(displayItems);
+    saveCachedItems(displayItems);
     setPerSourceErrors(nextErrors);
-    setRefreshSummary(capped.length === 0 ? null : nextSummary);
+    setRefreshSummary(displayItems.length === 0 ? null : nextSummary);
     setLastRefreshedAt(Date.now());
     setLoading(false);
     if (shouldPinToTopAfterRefresh) {

@@ -31,7 +31,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari â†’ Share â†
 
 - **Feed normalization**:
   - Stable item IDs via RSS/Atom GUID/ID when available, else hash of `(sourceUrl + link)`.
-  - Deduplication by `id`, then sort by `publishedAt` (newest first).
+  - Deduplication by `id`, merge sort by `publishedAt` (newest first), take the top 25, then **display** that slice oldest-first (so the same 25 newest items appear with older posts at the top for comment-rich reading).
   - Reddit RSS fallback includes normalization of bullet-heavy `<pre><code>` blocks into semantic lists.
 - **Sanitization/rendering**:
   - HTML content is sanitized client-side before rendering.
@@ -166,7 +166,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari â†’ Share â†
 ### Test Refresh and Hide
 
 1. **Refresh**  
-   Tap **Refresh** in the header. The app will fetch all configured sources and show a single merged list (newest first). If a source fails, an error line appears for that source only; others still show.
+   Tap **Refresh** in the header. The app fetches all sources, merges and dedupes, keeps the **25 newest** items, then lists them **oldest-first** (newest at the bottom). If a source fails, an error line appears for that source only; others still show.
 
 2. **Hide (delete after reading)**  
    On any item, tap **Hide**. That item disappears and its ID is stored in `localStorage` under `rss_hidden_v1`; it will not show again on this device after future refreshes. This is device-only (no sync).
