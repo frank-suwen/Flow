@@ -349,37 +349,6 @@ function blindPublishedAtFromCandidateTitle(title: string): string | undefined {
   return new Date(Date.now() - amount * ms).toISOString();
 }
 
-function looksBlindMetaBoilerplate(text: string): boolean {
-  const lower = text.trim().toLowerCase();
-  if (!lower) return false;
-  return (
-    lower.includes("discussions regarding the tech industry") ||
-    lower.includes("related news, events, and companies") ||
-    lower.includes("career advices and questions welcome")
-  );
-}
-
-function cleanBlindMetaDescription(text: string): string {
-  const input = text.trim();
-  if (!input) return input;
-  const chunks = input
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const cleaned = chunks
-    .map((chunk) =>
-      chunk
-        .replace(/discussions regarding the tech industry\.?/gi, " ")
-        .replace(/related news,\s*events,\s*and companies\.?/gi, " ")
-        .replace(/career advices?\s*and questions welcome\.?/gi, " ")
-        .replace(/\s{2,}/g, " ")
-        .replace(/^[,.;:\-\s]+|[,.;:\-\s]+$/g, "")
-        .trim()
-    )
-    .filter((chunk) => chunk.length >= 20);
-  return cleaned.join("\n\n").trim();
-}
-
 /**
  * Blind pages often embed post body text in script payloads (Next.js flight data).
  * Extract and merge escaped "__linkify-el-*" children text blocks to better reconstruct full body.
@@ -587,7 +556,6 @@ function shouldUseBlindRescuePreview(current: string, rescue: string): boolean {
 function buildBlindPreviewCandidates(html: string): { bodyCandidate: string; embeddedCandidate: string; metaCandidate: string } {
   const embeddedRaw = blindEmbeddedBody(html) ?? "";
   const embedded = cleanBlindEmbeddedText(embeddedRaw);
-  const meta = cleanBlindMetaDescription((blindMetaDescription(html) ?? "").trim());
   const body = blindBodyPreview(html).trim();
   const embeddedRawHeavy = looksBlindPlaceholderHeavy(embeddedRaw);
   const embeddedCleanHeavy = looksBlindPlaceholderHeavy(embedded);
@@ -600,21 +568,14 @@ function buildBlindPreviewCandidates(html: string): { bodyCandidate: string; emb
     (!embeddedCleanHeavy || embeddedRich || embeddedDominatesBody || !bodyRich);
 
   const embeddedCandidate = embeddedUsable ? embedded : "";
-  const rawMetaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
-  const metaCandidate =
-    rawMetaCandidate && !looksBlindMetaBoilerplate(rawMetaCandidate) ? rawMetaCandidate : "";
   const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
-  return { bodyCandidate, embeddedCandidate, metaCandidate };
+  return { bodyCandidate, embeddedCandidate, metaCandidate: "" };
 }
 
 function buildBlindPreviewCandidatesNoEmbedded(html: string): { bodyCandidate: string; embeddedCandidate: string; metaCandidate: string } {
-  const meta = cleanBlindMetaDescription((blindMetaDescription(html) ?? "").trim());
   const body = blindBodyPreview(html).trim();
-  const rawMetaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
-  const metaCandidate =
-    rawMetaCandidate && !looksBlindMetaBoilerplate(rawMetaCandidate) ? rawMetaCandidate : "";
   const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
-  return { bodyCandidate, embeddedCandidate: "", metaCandidate };
+  return { bodyCandidate, embeddedCandidate: "", metaCandidate: "" };
 }
 
 function countBlindSocialTokens(text: string): number {
