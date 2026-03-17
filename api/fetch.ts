@@ -607,6 +607,16 @@ function buildBlindPreviewCandidates(html: string): { bodyCandidate: string; emb
   return { bodyCandidate, embeddedCandidate, metaCandidate };
 }
 
+function buildBlindPreviewCandidatesNoEmbedded(html: string): { bodyCandidate: string; embeddedCandidate: string; metaCandidate: string } {
+  const meta = cleanBlindMetaDescription((blindMetaDescription(html) ?? "").trim());
+  const body = blindBodyPreview(html).trim();
+  const rawMetaCandidate = meta.length >= BLIND_MIN_PREVIEW_CHARS ? meta : "";
+  const metaCandidate =
+    rawMetaCandidate && !looksBlindMetaBoilerplate(rawMetaCandidate) ? rawMetaCandidate : "";
+  const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
+  return { bodyCandidate, embeddedCandidate: "", metaCandidate };
+}
+
 function countBlindSocialTokens(text: string): number {
   return (text.match(/(?:^|[\s(])([#@][a-z0-9_]{2,40})\b/gi) ?? []).length;
 }
@@ -896,9 +906,9 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     if (!text) text = (primaryText || bodyCandidate || embeddedCandidate || metaCandidate).trim();
     text = stripBlindCommentSection(text);
 
-    if (isBlindPreviewWeak(text)) {
-      const rescue = buildBlindPreviewCandidates(htmlRaw);
-      const rescuePrimaryCandidates = [rescue.bodyCandidate, rescue.embeddedCandidate].filter(Boolean);
+    if (looksBlindLinkDominatedPreview(text)) {
+      const rescue = buildBlindPreviewCandidatesNoEmbedded(htmlRaw);
+      const rescuePrimaryCandidates = [rescue.bodyCandidate].filter(Boolean);
       const rescuePrimaryText = mergeBlindCandidates(rescuePrimaryCandidates);
       const rescuePrimaryParagraphs = rescuePrimaryText
         .split(/\n{2,}/)
