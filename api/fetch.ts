@@ -730,6 +730,30 @@ function looksBlindCommentParagraph(text: string): boolean {
   return score >= 3;
 }
 
+function hasBlindCommentSectionMarkers(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    /(^|\n)\s*sort by\s*:?\s*(?:top|new|best|old)\b/i.test(lower) ||
+    /(^|\n)\s*add a comment\b/i.test(lower) ||
+    /(^|\n)\s*hide company name\b/i.test(lower) ||
+    /(^|\n)\s*0 credits left\b/i.test(lower) ||
+    /(^|\n)\s*reply\b/i.test(lower)
+  );
+}
+
+function isSafeBlindEmbeddedRescue(text: string): boolean {
+  const input = text.trim();
+  if (!input) return false;
+  if (blindParagraphCount(input) < 2) return false;
+  if (hasBlindCommentSectionMarkers(input)) return false;
+  const paragraphs = input
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.some((p) => looksBlindCommentParagraph(p))) return false;
+  return true;
+}
+
 function stripBlindCommentSection(text: string): string {
   const input = text.trim();
   if (!input) return input;
@@ -930,6 +954,39 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
       rescueText = stripBlindCommentSection(rescueText);
       if (shouldUseBlindRescuePreview(text, rescueText)) {
         text = rescueText;
+      }
+
+      // If link-only still remains, perform a second-stage rescue that allows raw embedded
+      // candidates, but only accept if strict anti-comment checks pass.
+      if (looksBlindLinkDominatedPreview(text)) {
+        const embeddedRescue = buildBlindPreviewCandidates(htmlRaw);
+        const embeddedRescuePrimaryCandidates = [embeddedRescue.bodyCandidate, embeddedRescue.embeddedCandidate].filter(Boolean);
+        const embeddedRescuePrimaryText = mergeBlindCandidates(embeddedRescuePrimaryCandidates);
+        const embeddedRescuePrimaryParagraphs = embeddedRescuePrimaryText
+          .split(/\n{2,}/)
+          .map((p) => p.trim())
+          .filter(Boolean).length;
+        const embeddedRescuePrimaryRich =
+          embeddedRescuePrimaryText.length >= 120 || embeddedRescuePrimaryParagraphs >= 2;
+        const embeddedRescueCandidates = embeddedRescuePrimaryRich
+          ? embeddedRescuePrimaryCandidates
+          : [...embeddedRescuePrimaryCandidates, embeddedRescue.metaCandidate].filter(Boolean);
+        let embeddedRescueText = mergeBlindCandidates(embeddedRescueCandidates);
+        if (!embeddedRescueText) {
+          embeddedRescueText = (
+            embeddedRescuePrimaryText ||
+            embeddedRescue.bodyCandidate ||
+            embeddedRescue.embeddedCandidate ||
+            embeddedRescue.metaCandidate
+          ).trim();
+        }
+        embeddedRescueText = stripBlindCommentSection(embeddedRescueText);
+        if (
+          isSafeBlindEmbeddedRescue(embeddedRescueText) &&
+          shouldUseBlindRescuePreview(text, embeddedRescueText)
+        ) {
+          text = embeddedRescueText;
+        }
       }
     }
 
