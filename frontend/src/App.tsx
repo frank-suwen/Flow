@@ -299,7 +299,7 @@ export default function App() {
     setItems(capped);
     saveCachedItems(capped);
     setPerSourceErrors(nextErrors);
-    setRefreshSummary(nextSummary);
+    setRefreshSummary(capped.length === 0 ? null : nextSummary);
     setLastRefreshedAt(Date.now());
     setLoading(false);
     if (shouldPinToTopAfterRefresh) {
