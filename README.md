@@ -197,7 +197,7 @@ No other environment variables are required for the current implementation.
 - **Feed ingestion**
   - `GET /api/fetch?url=<encoded_url>`
 - **AI features**
-  - `POST /api/ai/summarize`
+  - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" }`; `scope: "comment"` summarizes a single comment (no URL fetch). In-reader **Summarize comment** on long Reddit/HN comments.
   - `POST /api/ai/macro-wrap`
   - `POST /api/ai/daily-question`
   - `POST /api/ai/improve-answer`

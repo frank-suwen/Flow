@@ -12,6 +12,7 @@ import {
   fetchImprovedAnswer,
   fetchRedditCommentsFromClient,
   fetchSummarize,
+  fetchSummarizeComment,
   getHnCommentItemId,
   isRedditPostUrl,
   type CommentThread,
@@ -77,6 +78,28 @@ function stripTags(s: string): string {
   return decodeEntities(s.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 }
 
+const MIN_COMMENT_CHARS_FOR_SUMMARIZE = 100;
+
+function commentHtmlToPlainText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/p>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+type CommentSummaryState = {
+  summary?: string;
+  model?: string;
+  loading?: boolean;
+  error?: string | null;
+};
+
 function extractDailyQuestionFields(html: string): { question: string; referenceAnswer: string } | null {
   const qMatch = html.match(/<h3>\s*Question\s*<\/h3>\s*<p>([\s\S]*?)<\/p>/i);
   const aMatch = html.match(/<h3>\s*Reference Answer\s*<\/h3>\s*<p>([\s\S]*?)<\/p>/i);
@@ -135,6 +158,7 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
   const [improvedAnswerVisible, setImprovedAnswerVisible] = useState(false);
   const [improvedLoading, setImprovedLoading] = useState(false);
   const [improvedError, setImprovedError] = useState<string | null>(null);
+  const [commentSummaries, setCommentSummaries] = useState<Record<string, CommentSummaryState>>({});
 
   const isReddit = isRedditPostUrl(item.link);
   const isDailyQuestion = item.sourceId === "daily-interview-question";
@@ -179,6 +203,10 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
       if (cached) setImprovedAnswer(cached);
     }
   }, [item.id]);
+
+  useEffect(() => {
+    setCommentSummaries({});
+  }, [item.id, commentsRefreshTick]);
 
   useEffect(() => {
     if (isReddit) {
@@ -601,6 +629,66 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
                           className="reader-comment-body"
                           dangerouslySetInnerHTML={{ __html: sanitizeCommentBody(c.body) }}
                         />
+                        {(() => {
+                          const plain = commentHtmlToPlainText(c.body);
+                          const commentKey = `t${threadIdx}-c${i}`;
+                          const cs = commentSummaries[commentKey];
+                          if (plain.length < MIN_COMMENT_CHARS_FOR_SUMMARIZE) return null;
+                          return (
+                            <div className="reader-comment-summarize-wrap">
+                              <button
+                                type="button"
+                                className="reader-comment-summarize-btn"
+                                disabled={Boolean(cs?.loading)}
+                                aria-busy={Boolean(cs?.loading)}
+                                onClick={() => {
+                                  setCommentSummaries((prev) => ({
+                                    ...prev,
+                                    [commentKey]: { ...prev[commentKey], loading: true, error: null },
+                                  }));
+                                  fetchSummarizeComment(item.title, plain)
+                                    .then((res) => {
+                                      setCommentSummaries((prev) => ({
+                                        ...prev,
+                                        [commentKey]: {
+                                          summary: res.summary,
+                                          model: res.model,
+                                          loading: false,
+                                          error: null,
+                                        },
+                                      }));
+                                    })
+                                    .catch((err) => {
+                                      setCommentSummaries((prev) => ({
+                                        ...prev,
+                                        [commentKey]: {
+                                          loading: false,
+                                          error:
+                                            err instanceof Error ? err.message : "Could not summarize",
+                                        },
+                                      }));
+                                    });
+                                }}
+                              >
+                                {cs?.loading ? "Summarizing…" : "Summarize comment"}
+                              </button>
+                              {cs?.error && (
+                                <p className="reader-comment-summary-error" role="alert">
+                                  {cs.error}
+                                </p>
+                              )}
+                              {cs?.summary && !cs.loading && (
+                                <div className="reader-comment-summary" aria-label="Comment summary">
+                                  <p className="reader-comment-summary-title">Summary</p>
+                                  {cs.model && (
+                                    <p className="reader-summary-model">Generated by {cs.model}</p>
+                                  )}
+                                  <p className="reader-comment-summary-text">{cs.summary}</p>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     ))}
                   </section>

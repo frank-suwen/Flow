@@ -64,6 +64,32 @@ export async function fetchSummarize(
   return res.json() as Promise<SummarizeResponse>;
 }
 
+/** Summarize a single comment (same Gemini pipeline; no article fetch). */
+export async function fetchSummarizeComment(
+  postTitle: string,
+  commentPlainText: string
+): Promise<SummarizeResponse> {
+  const endpoint = `${getApiBase()}/api/ai/summarize`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: postTitle || "(No title)",
+      content: commentPlainText,
+      scope: "comment",
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      (body as { details?: string })?.details ??
+        (body as { error?: string })?.error ??
+        `HTTP ${res.status}`
+    );
+  }
+  return res.json() as Promise<SummarizeResponse>;
+}
+
 export async function fetchExplain(title: string, summary: string): Promise<ExplainResponse> {
   const endpoint = `${getApiBase()}/api/ai/explain`;
   const res = await fetch(endpoint, {

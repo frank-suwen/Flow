@@ -1,6 +1,7 @@
 // FILE: api/ai/summarize.ts
 // POST /api/ai/summarize
-// Body: { title?: string, content?: string, url?: string }
+// Body: { title?: string, content?: string, url?: string, scope?: "comment" }
+// scope "comment": summarize comment text only; url is ignored (no article fetch).
 // When content is empty or metadata-only (e.g. HN "Article URL: ...") and url is provided, fetches the article and summarizes it.
 // Returns: { summary: string }
 
@@ -130,9 +131,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    let body: { title?: string; content?: string; url?: string };
+    let body: { title?: string; content?: string; url?: string; scope?: string };
     try {
-      body = (await request.json()) as { title?: string; content?: string; url?: string };
+      body = (await request.json()) as { title?: string; content?: string; url?: string; scope?: string };
     } catch {
       return new Response(
         JSON.stringify({ error: "Invalid JSON body" }),
@@ -142,7 +143,9 @@ export async function POST(request: Request): Promise<Response> {
 
     const title = typeof body.title === "string" ? body.title.trim() : "";
     let rawContent = typeof body.content === "string" ? body.content : "";
+    const isCommentScope = body.scope === "comment";
     let articleUrl = typeof body.url === "string" ? body.url.trim() : "";
+    if (isCommentScope) articleUrl = "";
     try {
       if (articleUrl) {
         const u = new URL(articleUrl);
@@ -153,7 +156,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     // When feed only has metadata (e.g. HN "Article URL: ..."), fetch the article and summarize it.
-    if (articleUrl && (!rawContent.trim() || looksLikeMetadata(stripHtml(rawContent).trim()))) {
+    if (!isCommentScope && articleUrl && (!rawContent.trim() || looksLikeMetadata(stripHtml(rawContent).trim()))) {
       try {
         rawContent = await fetchArticleText(articleUrl);
       } catch (err) {
@@ -174,13 +177,28 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const prompt = [
-      "Summarize the following in 2–4 clear, concise sentences. Do not add intros like \"Here is a summary\"—just the summary.",
-      title ? `Title: ${title}` : "",
-      content ? `Content:\n${content.slice(0, 30000)}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    if (isCommentScope && !content) {
+      return new Response(
+        JSON.stringify({ error: "No comment text to summarize" }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    const prompt = isCommentScope
+      ? [
+          "Summarize the following single comment in 2–4 clear, concise sentences. Stay faithful to the comment only—do not invent facts or opinions not stated in the text. Do not add intros like \"Here is a summary\"—just the summary.",
+          title ? `Post title (context only): ${title}` : "",
+          `Comment:\n${content.slice(0, 15000)}`,
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+      : [
+          "Summarize the following in 2–4 clear, concise sentences. Do not add intros like \"Here is a summary\"—just the summary.",
+          title ? `Title: ${title}` : "",
+          content ? `Content:\n${content.slice(0, 30000)}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n");
 
     const errors: string[] = [];
     for (const model of GEMINI_MODELS) {
