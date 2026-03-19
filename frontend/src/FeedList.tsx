@@ -1,12 +1,15 @@
 // FILE: frontend/src/FeedList.tsx
 
 import type { MergedItem } from "./App";
+import type { FeedItemVoteRecord } from "./storage";
 import { relativeTime, formatAbsolute } from "./App";
 import "./FeedList.css";
 
 type Props = {
   items: MergedItem[];
   loading: boolean;
+  itemVoteMap: Record<string, FeedItemVoteRecord>;
+  onItemVote: (itemId: string, sourceId: string, kind: "like" | "dislike") => void;
   onHide: (id: string) => void;
   onItemClick: (item: MergedItem) => void;
   onShare: (item: MergedItem) => void;
@@ -43,7 +46,31 @@ function ShareIcon() {
   );
 }
 
-export function FeedList({ items, loading, onHide, onItemClick, onShare }: Props) {
+function ThumbUpIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
+    </svg>
+  );
+}
+
+function ThumbDownIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17" />
+    </svg>
+  );
+}
+
+export function FeedList({
+  items,
+  loading,
+  itemVoteMap,
+  onItemVote,
+  onHide,
+  onItemClick,
+  onShare,
+}: Props) {
   if (loading && items.length === 0) {
     return (
       <div className="feed-list feed-list--loading">
@@ -63,57 +90,82 @@ export function FeedList({ items, loading, onHide, onItemClick, onShare }: Props
   return (
     <div className="feed-list-wrap">
       <ul className="feed-list" role="feed">
-        {items.map((item) => (
-          <li key={item.id} className="feed-card" data-feed-item-id={item.id}>
-            <article className="feed-card-inner">
-              <div className="feed-card-top">
-                <span className="feed-card-tag">{item.sourceName}</span>
-                <span className="feed-card-dot" aria-hidden>·</span>
-                <time className="feed-card-time" dateTime={item.publishedAt} title={formatAbsolute(item.publishedAt)}>
-                  {relativeTime(item.publishedAt)}
-                </time>
-                <button
-                  type="button"
-                  className="feed-card-delete"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onHide(item.id);
-                  }}
-                  aria-label="Remove from feed"
-                >
-                  <TrashIcon />
+        {items.map((item) => {
+          const vote = itemVoteMap[item.id]?.vote ?? null;
+          return (
+            <li key={item.id} className="feed-card" data-feed-item-id={item.id}>
+              <article className="feed-card-inner">
+                <div className="feed-card-top">
+                  <span className="feed-card-tag">{item.sourceName}</span>
+                  <span className="feed-card-dot" aria-hidden>·</span>
+                  <time className="feed-card-time" dateTime={item.publishedAt} title={formatAbsolute(item.publishedAt)}>
+                    {relativeTime(item.publishedAt)}
+                  </time>
+                  <button
+                    type="button"
+                    className="feed-card-delete"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onHide(item.id);
+                    }}
+                    aria-label="Remove from feed"
+                  >
+                    <TrashIcon />
+                  </button>
+                </div>
+                <button type="button" className="feed-card-title-wrap" onClick={() => onItemClick(item)}>
+                  <h2 className="feed-card-title">{item.title}</h2>
                 </button>
-              </div>
-              <button
-                type="button"
-                className="feed-card-title-wrap"
-                onClick={() => onItemClick(item)}
-              >
-                <h2 className="feed-card-title">{item.title}</h2>
-              </button>
-              <div className="feed-card-actions">
-                <span className="feed-card-comments" aria-hidden>
-                  <CommentIcon />
-                  {item.commentCount != null
-                    ? `${item.commentCount}`
-                    : ""}
-                </span>
-                <button
-                  type="button"
-                  className="feed-card-share"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onShare(item);
-                  }}
-                  aria-label="Share"
-                >
-                  <ShareIcon />
-                  Share
-                </button>
-              </div>
-            </article>
-          </li>
-        ))}
+                <div className="feed-card-actions">
+                  <span className="feed-card-comments" aria-hidden>
+                    <CommentIcon />
+                    {item.commentCount != null ? `${item.commentCount}` : ""}
+                  </span>
+                  <div className="feed-card-actions-right">
+                    <button
+                      type="button"
+                      className={`feed-card-vote feed-card-vote--like${vote === 1 ? " feed-card-vote--active" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onItemVote(item.id, item.sourceId, "like");
+                      }}
+                      aria-pressed={vote === 1}
+                      aria-label={vote === 1 ? "Remove like" : "Like this item"}
+                      title="Like"
+                    >
+                      <ThumbUpIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className={`feed-card-vote feed-card-vote--dislike${vote === -1 ? " feed-card-vote--active" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onItemVote(item.id, item.sourceId, "dislike");
+                      }}
+                      aria-pressed={vote === -1}
+                      aria-label={vote === -1 ? "Remove dislike" : "Dislike this item"}
+                      title="Dislike"
+                    >
+                      <ThumbDownIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="feed-card-share"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onShare(item);
+                      }}
+                      aria-label="Share"
+                    >
+                      <ShareIcon />
+                      Share
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

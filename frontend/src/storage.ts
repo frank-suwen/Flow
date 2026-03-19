@@ -10,6 +10,8 @@ const MACRO_WRAP_CACHE_KEY = "rss_macro_wrap_cache_v1";
 const DAILY_QUESTION_CACHE_KEY = "rss_daily_question_cache_v1";
 const DAILY_QUESTION_HISTORY_KEY = "rss_daily_question_history_v1";
 const IMPROVED_ANSWER_CACHE_KEY = "rss_improved_answer_cache_v1";
+const FEED_ITEM_VOTES_KEY = "rss_feed_item_votes_v1";
+const FEED_ITEM_VOTES_MAX = 3000;
 const READ_ITEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const READ_ITEM_MAX = 5000;
 const IMPROVED_ANSWER_TTL_MS = 12 * 60 * 60 * 1000;
@@ -18,6 +20,74 @@ const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
 
 export type RssSource = { id: string; name: string; url: string };
+
+/** Per feed item (card); keyed by stable item id (v1: not used for ranking yet). */
+export type FeedItemVoteValue = 1 | -1;
+export type FeedItemVoteRecord = {
+  vote: FeedItemVoteValue;
+  updatedAt: number;
+  sourceId?: string;
+};
+
+type FeedItemVotesStoreV1 = {
+  version: 1;
+  entries: Record<string, FeedItemVoteRecord>;
+};
+
+function sanitizeFeedItemVoteEntries(raw: unknown): Record<string, FeedItemVoteRecord> {
+  if (!raw || typeof raw !== "object") return {};
+  const out: Record<string, FeedItemVoteRecord> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k || !v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    const vote = o.vote === 1 ? 1 : o.vote === -1 ? -1 : null;
+    if (vote == null) continue;
+    const updatedAt =
+      typeof o.updatedAt === "number" && Number.isFinite(o.updatedAt) ? o.updatedAt : Date.now();
+    const sourceId = typeof o.sourceId === "string" && o.sourceId.trim() ? o.sourceId.trim() : undefined;
+    out[k] = { vote, updatedAt, sourceId };
+  }
+  return out;
+}
+
+function trimFeedItemVoteMap(map: Record<string, FeedItemVoteRecord>): Record<string, FeedItemVoteRecord> {
+  const entries = Object.entries(map);
+  if (entries.length <= FEED_ITEM_VOTES_MAX) return map;
+  entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+  return Object.fromEntries(entries.slice(0, FEED_ITEM_VOTES_MAX));
+}
+
+export function loadFeedItemVoteMap(): Record<string, FeedItemVoteRecord> {
+  const raw = loadJson<FeedItemVotesStoreV1 | null>(FEED_ITEM_VOTES_KEY, null);
+  if (!raw || typeof raw !== "object" || raw.version !== 1 || !raw.entries || typeof raw.entries !== "object") {
+    return {};
+  }
+  return sanitizeFeedItemVoteEntries(raw.entries);
+}
+
+/** Apply a like/dislike/clear and persist. Use with functional setState so prev stays consistent. */
+export function updateFeedItemVoteInMap(
+  prev: Record<string, FeedItemVoteRecord>,
+  itemId: string,
+  vote: FeedItemVoteValue | null,
+  sourceId?: string
+): Record<string, FeedItemVoteRecord> {
+  const id = itemId.trim();
+  if (!id) return prev;
+  const map = { ...prev };
+  if (vote == null) {
+    delete map[id];
+  } else {
+    map[id] = {
+      vote,
+      updatedAt: Date.now(),
+      sourceId: sourceId?.trim() || undefined,
+    };
+  }
+  const trimmed = trimFeedItemVoteMap(map);
+  saveJson(FEED_ITEM_VOTES_KEY, { version: 1, entries: trimmed } satisfies FeedItemVotesStoreV1);
+  return trimmed;
+}
 
 /** Shape of a cached feed item (matches MergedItem from App). */
 export type CachedFeedItem = {

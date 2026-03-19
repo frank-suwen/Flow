@@ -11,7 +11,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - `GET /api/fetch` for source ingestion/normalization
   - `POST /api/ai/summarize`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/improve-answer`
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
-- **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, and AI caches.
+- **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
 - **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources.
 - **Special synthetic sources**:
   - Daily Macro Market Wrap: at most once per US/Eastern weekday, with cache fallback.

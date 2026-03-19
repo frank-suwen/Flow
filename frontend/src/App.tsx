@@ -22,8 +22,11 @@ import {
   loadCachedItems,
   saveCachedItems,
   addHiddenId,
+  loadFeedItemVoteMap,
+  updateFeedItemVoteInMap,
   type SourceReadStats,
   type RssSource,
+  type FeedItemVoteRecord,
 } from "./storage";
 import { FeedList } from "./FeedList";
 import { ReaderView } from "./ReaderView";
@@ -121,6 +124,9 @@ export default function App() {
   const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [showSources, setShowSources] = useState(false);
   const [viewingItem, setViewingItem] = useState<MergedItem | null>(null);
+  const [itemVoteMap, setItemVoteMap] = useState<Record<string, FeedItemVoteRecord>>(() =>
+    loadFeedItemVoteMap()
+  );
   const listScrollPositionRef = useRef(0);
   const lastViewedItemIdRef = useRef<string | null>(null);
   const readerExternalReturnPendingRef = useRef(false);
@@ -367,6 +373,15 @@ export default function App() {
     }
   }, []);
 
+  const onItemVote = useCallback((itemId: string, sourceId: string, kind: "like" | "dislike") => {
+    setItemVoteMap((prev) => {
+      const cur = prev[itemId]?.vote ?? null;
+      const next =
+        kind === "like" ? (cur === 1 ? null : 1) : cur === -1 ? null : -1;
+      return updateFeedItemVoteInMap(prev, itemId, next, sourceId);
+    });
+  }, []);
+
   const onItemClick = useCallback((item: MergedItem) => {
     listScrollPositionRef.current = window.scrollY;
     lastViewedItemIdRef.current = item.id;
@@ -538,6 +553,8 @@ export default function App() {
         <FeedList
           items={items}
           loading={loading}
+          itemVoteMap={itemVoteMap}
+          onItemVote={onItemVote}
           onHide={onHide}
           onItemClick={onItemClick}
           onShare={onShare}

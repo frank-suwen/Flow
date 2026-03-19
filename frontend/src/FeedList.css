@@ -112,9 +112,47 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem;
   padding-top: 0.5rem;
   border-top: 1px solid var(--border);
+}
+
+.feed-card-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+
+.feed-card-vote {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.35rem;
+  color: var(--muted);
+  border-radius: 8px;
+  transition: color 0.2s, background 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.feed-card-vote:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
+.feed-card-vote--like.feed-card-vote--active {
+  color: #1a7a3e;
+  background: rgba(34, 160, 80, 0.18);
+}
+
+.feed-card-vote--dislike.feed-card-vote--active {
+  color: #a03030;
+  background: rgba(200, 80, 80, 0.14);
+}
+
+.feed-card-vote svg {
+  flex-shrink: 0;
+  display: block;
 }
 
 .feed-card-comments {
@@ -136,7 +174,8 @@
   gap: 0.4rem;
   font-size: 0.85rem;
   color: var(--muted);
-  padding: 0.25rem 0;
+  padding: 0.25rem 0 0.25rem 0.35rem;
+  margin-left: 0.15rem;
   border-radius: 6px;
   transition: color 0.2s;
 }
