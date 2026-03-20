@@ -33,6 +33,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Stable item IDs via RSS/Atom GUID/ID when available, else hash of `(sourceUrl + link)`.
   - Deduplication by `id`, merge sort by `publishedAt` (newest first), take the top 25, then **display** that slice oldest-first (so the same 25 newest items appear with older posts at the top for comment-rich reading).
   - Reddit RSS fallback includes normalization of bullet-heavy `<pre><code>` blocks into semantic lists.
+  - **Team Blind** (`teamblind.com`): not RSS—homepage HTML is scanned for `/post/` links, then each post URL is fetched to build title/description. Homepage anchor text is often short or empty in the server-rendered HTML while the post page still parses well, so there is **no minimum length** on that list anchor; previews must still meet the API’s short-text threshold after per-post extraction.
 - **Sanitization/rendering**:
   - HTML content is sanitized client-side before rendering.
   - Improved answers use Markdown -> HTML (`marked`) -> sanitize (`DOMPurify`).
@@ -108,6 +109,8 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
    ```
 
    Then open the URL it prints (e.g. `http://localhost:3000`). Refresh and Sources will hit `/api/fetch` on the same host.
+
+   **Blind diagnostics (optional):** to debug Team Blind scraping, run with `DEBUG_BLIND=1` (or `true` / `yes`). Server logs lines prefixed with `[blind-debug]` in this terminal; omit the variable in normal use.
 
 3. **Option B – Frontend only (no API)**  
    If you only run the frontend, refresh will fail unless you point it at a deployed API:

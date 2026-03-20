@@ -206,24 +206,57 @@ const BLIND_DEEP_FETCH_CONCURRENCY = 5;
 const BLIND_MIN_PREVIEW_CHARS = 35;
 const BLIND_PREVIEW_MAX_CHARS = 5000;
 
+/** Set `DEBUG_BLIND=1` (or `true` / `yes`) to log Blind fetch diagnostics to stderr (terminal / Vercel function logs). Off by default. */
+function isBlindDebugEnabled(): boolean {
+  const v = process.env.DEBUG_BLIND;
+  return v === "1" || v === "true" || v === "yes";
+}
+
+function blindDebugPath(link: string): string {
+  try {
+    const u = new URL(link);
+    return `${u.pathname}${u.search}`.slice(0, 140);
+  } catch {
+    return link.slice(0, 140);
+  }
+}
+
+function blindDebug(...args: unknown[]): void {
+  if (!isBlindDebugEnabled()) return;
+  console.log("[blind-debug]", ...args);
+}
+
 function extractBlindCandidates(html: string, sourceUrl: string): { title: string; link: string }[] {
   const out: { title: string; link: string }[] = [];
   const seen = new Set<string>();
+  let skippedBadHref = 0;
   const re = /<a[^>]+href="([^"]*\/post\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
-    const href = m[1] ?? "";
+    const hrefRaw = (m[1] ?? "").trim();
+    if (!hrefRaw) {
+      skippedBadHref += 1;
+      continue;
+    }
     const inner = m[2] ?? "";
     const title = stripHtml(inner).trim();
-    if (!title || title.length < 8) continue;
-    const link = href.startsWith("http")
-      ? href
-      : new URL(href.startsWith("/") ? href : `/${href}`, sourceUrl).toString();
+    let link: string;
+    try {
+      link = hrefRaw.startsWith("http")
+        ? hrefRaw
+        : new URL(hrefRaw.startsWith("/") ? hrefRaw : `/${hrefRaw}`, sourceUrl).toString();
+    } catch {
+      skippedBadHref += 1;
+      continue;
+    }
     if (seen.has(link)) continue;
     seen.add(link);
     out.push({ title, link });
     if (out.length >= BLIND_CANDIDATE_SCAN_MAX) break;
   }
+  blindDebug(
+    `extractCandidates links=${out.length} skippedBadHref=${skippedBadHref} pattern=/post/ maxScan=${BLIND_CANDIDATE_SCAN_MAX} (no min list title len)`
+  );
   return out;
 }
 
@@ -867,11 +900,18 @@ function cutBlindHtmlBeforeComments(html: string): string {
 }
 
 async function fetchBlindPostPreview(link: string): Promise<{ preview: string; title?: string; channel?: string; publishedAt?: string } | null> {
+  const pathLog = blindDebugPath(link);
   try {
     const res = await fetch(link, { headers: BLIND_HEADERS, redirect: "follow" });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      blindDebug(`postPreview skip http_not_ok path=${pathLog} status=${res.status}`);
+      return null;
+    }
     const htmlRaw = await res.text();
-    if (seemsBlindLoginOrBlocked(htmlRaw, res.url)) return null;
+    if (seemsBlindLoginOrBlocked(htmlRaw, res.url)) {
+      blindDebug(`postPreview skip login_or_blocked path=${pathLog} finalUrl=${res.url.slice(0, 120)}`);
+      return null;
+    }
     const html = cutBlindHtmlBeforeComments(htmlRaw);
     const title = blindMetaTitle(html);
     const channel = blindMetaChannel(html);
@@ -952,23 +992,37 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     }
 
     // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
-    if (text.length < BLIND_MIN_PREVIEW_CHARS) return null;
+    if (text.length < BLIND_MIN_PREVIEW_CHARS) {
+      blindDebug(
+        `postPreview skip preview_too_short path=${pathLog} textLen=${text.length} min=${BLIND_MIN_PREVIEW_CHARS}`
+      );
+      return null;
+    }
+    blindDebug(`postPreview ok path=${pathLog} previewLen=${Math.min(text.length, BLIND_PREVIEW_MAX_CHARS)}`);
     return { preview: text.slice(0, BLIND_PREVIEW_MAX_CHARS), title, channel, publishedAt };
-  } catch {
+  } catch (err) {
+    blindDebug(
+      `postPreview skip exception path=${pathLog} err=${err instanceof Error ? err.message : String(err)}`
+    );
     return null;
   }
 }
 
 async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
+  blindDebug(`fetchBlind start sourceUrl=${sourceUrl}`);
   const res = await fetch(sourceUrl, { headers: BLIND_HEADERS, redirect: "follow" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const html = await res.text();
   if (seemsBlindLoginOrBlocked(html, res.url)) {
+    blindDebug(`fetchBlind abort homepage login_or_blocked finalUrl=${res.url.slice(0, 120)}`);
     throw new Error("Blind page requires login or is not publicly readable");
   }
 
   const candidates = extractBlindCandidates(html, sourceUrl);
   const scan = candidates.slice(0, BLIND_DEEP_FETCH_MAX);
+  blindDebug(
+    `fetchBlind deepFetch queue=${scan.length} (candidates=${candidates.length} deepMax=${BLIND_DEEP_FETCH_MAX} concurrency=${BLIND_DEEP_FETCH_CONCURRENCY})`
+  );
   const collected: Array<{ idx: number; item: FeedItem }> = [];
   let nextIdx = 0;
   const workerCount = Math.min(BLIND_DEEP_FETCH_CONCURRENCY, scan.length);
@@ -981,7 +1035,15 @@ async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
       const extracted = await fetchBlindPostPreview(c.link);
       const fallbackPreview = blindFallbackPreviewFromCandidateTitle(c.title);
       const preview = extracted?.preview ?? fallbackPreview;
-      if (!preview || preview.length < BLIND_MIN_PREVIEW_CHARS) continue;
+      if (!preview || preview.length < BLIND_MIN_PREVIEW_CHARS) {
+        blindDebug(
+          `fetchBlind idx=${idx} skip_list_filter path=${blindDebugPath(c.link)} hadExtracted=${Boolean(extracted?.preview)} previewLen=${preview?.length ?? 0} min=${BLIND_MIN_PREVIEW_CHARS} listTitleLen=${c.title.length}`
+        );
+        continue;
+      }
+      blindDebug(
+        `fetchBlind idx=${idx} included path=${blindDebugPath(c.link)} previewLen=${preview.length} usedParsedBody=${Boolean(extracted?.preview)}`
+      );
       collected.push({
         idx,
         item: {
@@ -1003,6 +1065,9 @@ async function fetchBlind(sourceUrl: string): Promise<FetchResponse> {
     .sort((a, b) => a.idx - b.idx)
     .map((x) => x.item)
     .slice(0, BLIND_OUTPUT_MAX);
+  blindDebug(
+    `fetchBlind done included=${items.length} rawCollected=${collected.length} outputCap=${BLIND_OUTPUT_MAX}`
+  );
   return { sourceUrl, items };
 }
 
