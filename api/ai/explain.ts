@@ -6,6 +6,12 @@
 import { GEMINI_BASE, GEMINI_MODELS } from "./models";
 declare const process: { env: Record<string, string | undefined> };
 const MAX_ATTEMPTS_PER_MODEL = 2;
+/** Higher caps reduce cut-off mid-sentence; attempt 2 bumps further if needed. */
+const MAX_OUTPUT_TOKENS_BY_ATTEMPT: [number, number] = [4096, 8192];
+
+/** Shown when finishReason is MAX_TOKENS or output still looks incomplete after all retries. */
+export const EXPLAIN_OUTPUT_LIMIT_USER_MESSAGE =
+  "The explanation reached the model's output limit before finishing. Tap Explain simply to try again, or use a shorter summary first.";
 
 function looksLikeQuotaError(status: number, details: string): boolean {
   if (status === 429) return true;
@@ -108,7 +114,7 @@ export async function POST(request: Request): Promise<Response> {
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
-              maxOutputTokens: attempt === 1 ? 1200 : 1700,
+              maxOutputTokens: MAX_OUTPUT_TOKENS_BY_ATTEMPT[attempt - 1],
               temperature: attempt === 1 ? 0.35 : 0.25,
             },
           }),
@@ -152,6 +158,7 @@ export async function POST(request: Request): Promise<Response> {
             `${model} (attempt ${attempt}): Truncated output detected${finishReason ? ` (${finishReason})` : ""}`
           );
           if (attempt < MAX_ATTEMPTS_PER_MODEL) continue;
+          break;
         }
 
         return new Response(JSON.stringify({ explanation, model }), {
@@ -164,12 +171,18 @@ export async function POST(request: Request): Promise<Response> {
       }
     }
 
+    const hadTruncationFailure = errors.some((e) => e.includes("Truncated output"));
     return new Response(
       JSON.stringify({
-        error: "Gemini API error",
-        details: errors.join(" | ").slice(0, 1000) || "All configured models failed",
+        error: hadTruncationFailure ? "Output limit reached" : "Gemini API error",
+        details: hadTruncationFailure
+          ? EXPLAIN_OUTPUT_LIMIT_USER_MESSAGE
+          : errors.join(" | ").slice(0, 1000) || "All configured models failed",
       }),
-      { status: 502, headers: { "Content-Type": "application/json" } }
+      {
+        status: hadTruncationFailure ? 503 : 502,
+        headers: { "Content-Type": "application/json" },
+      }
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";

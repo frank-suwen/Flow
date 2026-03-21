@@ -9,7 +9,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 - **Frontend**: SPA built with Vite + React + TypeScript. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
 - **Backend**: Multiple Vercel serverless functions under `/api/*`:
   - `GET /api/fetch` for source ingestion/normalization
-  - `POST /api/ai/summarize`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/daily-dair-paper`, `POST /api/ai/improve-answer`
+  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/daily-dair-paper`, `POST /api/ai/improve-answer`
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
 - **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
 - **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources.
@@ -57,6 +57,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 │   │   └── hn.ts                 # GET /api/comments/hn?id=... — HN comments
 │   └── ai/
 │       ├── summarize.ts          # POST /api/ai/summarize
+│       ├── explain.ts            # POST /api/ai/explain — “Explain simply” (higher maxOutputTokens; 503 + friendly message if still truncated)
 │       ├── macro-wrap.ts         # POST /api/ai/macro-wrap
 │       ├── daily-question.ts     # POST /api/ai/daily-question (12-hour cadence key support)
 │       ├── daily-dair-paper.ts   # POST /api/ai/daily-dair-paper (Gemini pick + arXiv metadata)
@@ -204,6 +205,7 @@ No other environment variables are required for the current implementation.
   - `GET /api/fetch?url=<encoded_url>`
 - **AI features**
   - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" }`; `scope: "comment"` summarizes a single comment (no URL fetch). In-reader **Summarize comment** on long Reddit/HN comments.
+  - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear “output limit” message instead of a half sentence.
   - `POST /api/ai/macro-wrap`
   - `POST /api/ai/daily-question`
   - `POST /api/ai/daily-dair-paper` — `{ slotKey?, history? }`. Picks one `arxivId` from `data/dair_papers.json` via Gemini (JSON-only, must be in the list) or a **seeded fallback** aligned with client history; fetches title/abstract from the **arXiv Atom API**. Returns `{ title, arxivId, arxivAbsUrl, abstractPlain, generatedAt, model?, selection? }`. Client caches per `slotKey` (same AM/PM cadence as daily interview question).
