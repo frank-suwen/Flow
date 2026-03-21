@@ -9,6 +9,8 @@ const READ_STATS_KEY = "rss_read_stats_v1";
 const MACRO_WRAP_CACHE_KEY = "rss_macro_wrap_cache_v1";
 const DAILY_QUESTION_CACHE_KEY = "rss_daily_question_cache_v1";
 const DAILY_QUESTION_HISTORY_KEY = "rss_daily_question_history_v1";
+const DAIR_PAPER_CACHE_KEY = "rss_dair_paper_cache_v1";
+const DAIR_PAPER_HISTORY_KEY = "rss_dair_paper_history_v1";
 const IMPROVED_ANSWER_CACHE_KEY = "rss_improved_answer_cache_v1";
 const FEED_ITEM_VOTES_KEY = "rss_feed_item_votes_v1";
 const FEED_ITEM_VOTES_MAX = 3000;
@@ -18,6 +20,8 @@ const IMPROVED_ANSWER_TTL_MS = 12 * 60 * 60 * 1000;
 const IMPROVED_ANSWER_MAX = 50;
 const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
+/** Hardcoded source id for Daily DAIR Paper (Gemini + arXiv). */
+export const DAIR_DAILY_PAPER_SOURCE_ID = "dair-daily-paper";
 
 export type RssSource = { id: string; name: string; url: string };
 
@@ -133,10 +137,19 @@ export type DailyQuestionCache = {
   questionId: string;
 };
 
+export type DailyPaperCache = {
+  slotKey: string;
+  arxivId: string;
+  item: CachedFeedItem;
+};
+
 export type DailyQuestionHistoryEntry = {
   shownCount: number;
   lastShownAt?: string;
 };
+
+/** History for DAIR paper picks; keyed by arXiv id (e.g. 1706.03762). */
+export type DailyPaperHistoryEntry = DailyQuestionHistoryEntry;
 
 type ImprovedAnswerCacheEntry = {
   answer: string;
@@ -176,6 +189,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
   { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
   { id: DAILY_QUESTION_SOURCE_ID, name: "Daily Interview Question", url: "https://flow.local/daily-interview-question" },
+  { id: DAIR_DAILY_PAPER_SOURCE_ID, name: "Daily DAIR Paper", url: "https://flow.local/dair-daily-paper" },
 ];
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -364,6 +378,13 @@ export function loadSources(): RssSource[] {
         url: "https://flow.local/daily-interview-question",
       });
     }
+    if (!stored.some((s) => s.id === DAIR_DAILY_PAPER_SOURCE_ID)) {
+      missing.push({
+        id: DAIR_DAILY_PAPER_SOURCE_ID,
+        name: "Daily DAIR Paper",
+        url: "https://flow.local/dair-daily-paper",
+      });
+    }
     if (missing.length > 0) {
       const next = [...stored, ...missing];
       saveJson(SOURCES_KEY, next);
@@ -527,6 +548,49 @@ export function markDailyQuestionShown(questionId: string, atIso: string = new D
     lastShownAt: atIso,
   };
   saveDailyQuestionHistory(history);
+}
+
+export function loadDailyPaperCache(): DailyPaperCache | null {
+  const cached = loadJson<DailyPaperCache | null>(DAIR_PAPER_CACHE_KEY, null);
+  if (!cached || typeof cached !== "object") return null;
+  if (typeof cached.slotKey !== "string" || !cached.slotKey.trim()) return null;
+  if (typeof cached.arxivId !== "string" || !cached.arxivId.trim()) return null;
+  if (!cached.item || typeof cached.item !== "object") return null;
+  if (typeof cached.item.id !== "string" || typeof cached.item.title !== "string") return null;
+  return cached;
+}
+
+export function saveDailyPaperCache(cache: DailyPaperCache): void {
+  saveJson(DAIR_PAPER_CACHE_KEY, cache);
+}
+
+export function loadDailyPaperHistory(): Record<string, DailyPaperHistoryEntry> {
+  const raw = loadJson<Record<string, DailyPaperHistoryEntry> | null>(DAIR_PAPER_HISTORY_KEY, null);
+  if (!raw || typeof raw !== "object") return {};
+  const out: Record<string, DailyPaperHistoryEntry> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!k || !v || typeof v !== "object") continue;
+    const shownCount = Number.isFinite(v.shownCount) ? Math.max(0, Math.floor(v.shownCount)) : 0;
+    const lastShownAt = typeof v.lastShownAt === "string" ? v.lastShownAt : undefined;
+    out[k] = { shownCount, lastShownAt };
+  }
+  return out;
+}
+
+export function saveDailyPaperHistory(history: Record<string, DailyPaperHistoryEntry>): void {
+  saveJson(DAIR_PAPER_HISTORY_KEY, history);
+}
+
+export function markDairPaperShown(arxivId: string, atIso: string = new Date().toISOString()): void {
+  const id = arxivId.trim();
+  if (!id) return;
+  const history = loadDailyPaperHistory();
+  const prev = history[id] ?? { shownCount: 0 };
+  history[id] = {
+    shownCount: (prev.shownCount ?? 0) + 1,
+    lastShownAt: atIso,
+  };
+  saveDailyPaperHistory(history);
 }
 
 function loadImprovedAnswerStore(): Record<string, ImprovedAnswerCacheEntry> {

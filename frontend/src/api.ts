@@ -157,6 +157,38 @@ export async function fetchDailyQuestion(
   return res.json() as Promise<DailyQuestionResponse>;
 }
 
+export type DailyDairPaperHistoryEntry = {
+  shownCount: number;
+  lastShownAt?: string;
+};
+
+export type DailyDairPaperResponse = {
+  title: string;
+  arxivId: string;
+  arxivAbsUrl: string;
+  abstractPlain: string;
+  generatedAt: string;
+  model?: string;
+  selection?: "gemini" | "fallback";
+};
+
+export async function fetchDailyDairPaper(
+  slotKey: string,
+  history: Record<string, DailyDairPaperHistoryEntry>
+): Promise<DailyDairPaperResponse> {
+  const endpoint = `${getApiBase()}/api/ai/daily-dair-paper`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slotKey, history }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<DailyDairPaperResponse>;
+}
+
 export type ImproveAnswerResponse = {
   answer: string;
   model?: string;

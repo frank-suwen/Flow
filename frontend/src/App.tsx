@@ -2,16 +2,20 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { FeedItem } from "./api";
-import { fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
+import { fetchDailyDairPaper, fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
 import {
   clearReadStats,
   getMacroWrapCadenceContext,
   getUsEasternDayContext,
   loadDailyQuestionCache,
   loadDailyQuestionHistory,
+  loadDailyPaperCache,
+  loadDailyPaperHistory,
   loadMacroWrapCache,
   markDailyQuestionShown,
+  markDairPaperShown,
   saveDailyQuestionCache,
+  saveDailyPaperCache,
   saveMacroWrapCache,
   recordItemRead,
   loadReadStatsBySource,
@@ -27,6 +31,7 @@ import {
   type SourceReadStats,
   type RssSource,
   type FeedItemVoteRecord,
+  DAIR_DAILY_PAPER_SOURCE_ID,
 } from "./storage";
 import { FeedList } from "./FeedList";
 import { ReaderView } from "./ReaderView";
@@ -298,6 +303,70 @@ export default function App() {
           markDailyQuestionShown(q.id, q.generatedAt);
           results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
           nextSummary.updated += 1;
+          continue;
+        }
+        if (src.id === DAIR_DAILY_PAPER_SOURCE_ID) {
+          const day = getUsEasternDayContext();
+          const dairCached = loadDailyPaperCache();
+          if (dairCached && dairCached.slotKey === day.slotKey) {
+            results.push({
+              sourceId: src.id,
+              sourceName: src.name,
+              items: [{
+                id: dairCached.item.id,
+                title: dairCached.item.title,
+                link: dairCached.item.link,
+                publishedAt: dairCached.item.publishedAt,
+                description: dairCached.item.description,
+              }],
+            });
+            nextSummary.cached += 1;
+            continue;
+          }
+
+          try {
+            const history = loadDailyPaperHistory();
+            const paper = await fetchDailyDairPaper(day.slotKey, history);
+            const description = [
+              `<p><a href="${paper.arxivAbsUrl}" target="_blank" rel="noopener noreferrer">Open on arXiv</a></p>`,
+              "<hr>",
+              `<p>${escapeHtml(paper.abstractPlain)}</p>`,
+            ].join("\n");
+            const item: FeedItem = {
+              id: `dair-paper-${day.slotKey}`,
+              title: paper.title,
+              link: paper.arxivAbsUrl,
+              publishedAt: paper.generatedAt,
+              description,
+            };
+            saveDailyPaperCache({
+              slotKey: day.slotKey,
+              arxivId: paper.arxivId,
+              item: { ...item, sourceName: src.name, sourceId: src.id },
+            });
+            markDairPaperShown(paper.arxivId, paper.generatedAt);
+            results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
+            nextSummary.updated += 1;
+          } catch (dairErr) {
+            if (dairCached) {
+              results.push({
+                sourceId: src.id,
+                sourceName: src.name,
+                items: [{
+                  id: dairCached.item.id,
+                  title: `${dairCached.item.title} (cached)`,
+                  link: dairCached.item.link,
+                  publishedAt: dairCached.item.publishedAt,
+                  description: dairCached.item.description,
+                }],
+              });
+              nextErrors[src.id] =
+                "Daily DAIR Paper is temporarily unavailable. Showing last cached paper.";
+              nextSummary.cached += 1;
+              continue;
+            }
+            throw dairErr;
+          }
           continue;
         }
         const data = await fetchFeed(src.url);
