@@ -164,13 +164,18 @@ export type ImproveAnswerResponse = {
 
 export async function fetchImprovedAnswer(
   question: string,
-  referenceAnswer: string
+  referenceAnswer: string,
+  category?: string
 ): Promise<ImproveAnswerResponse> {
   const endpoint = `${getApiBase()}/api/ai/improve-answer`;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, referenceAnswer }),
+    body: JSON.stringify({
+      question,
+      referenceAnswer,
+      ...(category?.trim() ? { category: category.trim() } : {}),
+    }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

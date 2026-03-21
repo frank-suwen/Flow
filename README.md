@@ -203,7 +203,7 @@ No other environment variables are required for the current implementation.
   - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" }`; `scope: "comment"` summarizes a single comment (no URL fetch). In-reader **Summarize comment** on long Reddit/HN comments.
   - `POST /api/ai/macro-wrap`
   - `POST /api/ai/daily-question`
-  - `POST /api/ai/improve-answer`
+  - `POST /api/ai/improve-answer` — `{ question, referenceAnswer, category? }`. Default prompt targets system-style answers; **`category: "Probability"`** uses a probability/statistics prompt and asks for LaTeX math (`$...$`, `$$...$$`). The reader passes category from the daily question card and renders math with KaTeX after Markdown.
 - **Comments**
   - `GET /api/comments?url=<reddit_post_url>`
   - `GET /api/comments/hn?id=<hn_item_id>`

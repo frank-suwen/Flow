@@ -1,6 +1,6 @@
 // FILE: api/ai/improve-answer.ts
 // POST /api/ai/improve-answer
-// Body: { question: string, referenceAnswer: string }
+// Body: { question: string, referenceAnswer: string, category?: string }
 // Returns: { answer: string, model: string }
 
 import { GEMINI_BASE, GEMINI_MODELS } from "./models";
@@ -43,13 +43,73 @@ function looksLikeTemporaryServiceError(status: number, details: string): boolea
   );
 }
 
-function looksTruncated(text: string): boolean {
+function looksTruncated(text: string, category?: string): boolean {
   const t = text.trim();
   if (!t) return true;
+  // Probability answers often end with math delimiters or parentheses, not always ".?!"
+  if (category?.trim().toLowerCase() === "probability") {
+    if (t.length < 40) return true;
+    return false;
+  }
   if (!/[.!?]"?$/.test(t)) return true;
   const opens = (t.match(/\(/g) ?? []).length;
   const closes = (t.match(/\)/g) ?? []).length;
   return opens !== closes;
+}
+
+function buildImproveAnswerPrompt(question: string, referenceAnswer: string, category: string | undefined): string {
+  const cat = (category ?? "").trim().toLowerCase();
+  if (cat === "probability") {
+    return [
+      "You are helping a candidate prepare for a technical interview.",
+      "Improve the following reference answer for a PROBABILITY / RANDOMNESS style question.",
+      "Do not frame it as systems design, software architecture, or implementation.",
+      "Be explicit: events, sample space, conditioning, and assumptions when relevant.",
+      "Output in GitHub-flavored Markdown.",
+      "",
+      "Format:",
+      "- Aim for about 220-380 words total.",
+      "- Include these sections in order (### headings):",
+      "  1) Problem setup — restate the question, notation, and assumptions.",
+      "  2) Approach — definitions, formulas, or structure (e.g. Bayes, conditional probability, counting, independence).",
+      "  3) Step-by-step reasoning — clear logical or algebraic steps.",
+      "  4) Final result — numeric answer or final expression.",
+      "  5) Sanity checks — common mistakes, bounds (e.g. probabilities in [0,1]), quick intuition.",
+      "- Under each section, use short bullets or short paragraphs.",
+      "- Use LaTeX-style math in Markdown:",
+      "  - Inline: $...$ (e.g. $P(A\\mid B)$, $\\binom{n}{k}$).",
+      "  - Display on its own line: $$ ... $$",
+      "  - Use standard LaTeX commands (\\frac, \\cdot, \\sum, etc.).",
+      "- Keep language interview-friendly and clear.",
+      "- Ensure the output is complete.",
+      "",
+      `Question: ${question}`,
+      `Current reference answer: ${referenceAnswer}`,
+    ].join("\n");
+  }
+
+  return [
+    "Improve the following interview reference answer.",
+    "Make it significantly more detailed than the original reference answer.",
+    "Use practical reasoning, trade-offs, and concrete implementation details where relevant.",
+    "Output in GitHub-flavored Markdown.",
+    "",
+    "Format:",
+    "- Aim for about 220-380 words total.",
+    "- Include these sections in order:",
+    "  1) Core Idea",
+    "  2) Better Answer",
+    "  3) Trade-offs and Edge Cases",
+    "  4) Pitfall to Avoid",
+    "- Use a level-3 heading for each section (###).",
+    "- Under each section, use short bullet points.",
+    "- Keep language interview-friendly and clear.",
+    "- Do not be overly terse.",
+    "- Ensure the output is complete and ends with a full sentence.",
+    "",
+    `Question: ${question}`,
+    `Current reference answer: ${referenceAnswer}`,
+  ].join("\n");
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -62,9 +122,9 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    let body: { question?: string; referenceAnswer?: string };
+    let body: { question?: string; referenceAnswer?: string; category?: string };
     try {
-      body = (await request.json()) as { question?: string; referenceAnswer?: string };
+      body = (await request.json()) as { question?: string; referenceAnswer?: string; category?: string };
     } catch {
       return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
         status: 400,
@@ -74,6 +134,8 @@ export async function POST(request: Request): Promise<Response> {
 
     const question = typeof body.question === "string" ? body.question.trim() : "";
     const referenceAnswer = typeof body.referenceAnswer === "string" ? body.referenceAnswer.trim() : "";
+    const category =
+      typeof body.category === "string" && body.category.trim() ? body.category.trim() : undefined;
     if (!question || !referenceAnswer) {
       return new Response(JSON.stringify({ error: "Missing question or referenceAnswer" }), {
         status: 400,
@@ -81,28 +143,7 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    const prompt = [
-      "Improve the following interview reference answer.",
-      "Make it significantly more detailed than the original reference answer.",
-      "Use practical reasoning, trade-offs, and concrete implementation details where relevant.",
-      "Output in GitHub-flavored Markdown.",
-      "",
-      "Format:",
-      "- Aim for about 220-380 words total.",
-      "- Include these sections in order:",
-      "  1) Core Idea",
-      "  2) Better Answer",
-      "  3) Trade-offs and Edge Cases",
-      "  4) Pitfall to Avoid",
-      "- Use a level-3 heading for each section (###).",
-      "- Under each section, use short bullet points.",
-      "- Keep language interview-friendly and clear.",
-      "- Do not be overly terse.",
-      "- Ensure the output is complete and ends with a full sentence.",
-      "",
-      `Question: ${question}`,
-      `Current reference answer: ${referenceAnswer}`,
-    ].join("\n");
+    const prompt = buildImproveAnswerPrompt(question, referenceAnswer, category);
 
     const errors: string[] = [];
     for (const model of GEMINI_MODELS) {
@@ -141,7 +182,7 @@ export async function POST(request: Request): Promise<Response> {
           errors.push(`${model} (attempt ${attempt}): Empty response from Gemini`);
           continue;
         }
-        if (looksTruncated(answer)) {
+        if (looksTruncated(answer, category)) {
           errors.push(`${model} (attempt ${attempt}): Truncated output detected`);
           continue;
         }

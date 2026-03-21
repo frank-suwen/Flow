@@ -261,6 +261,17 @@
   overflow-x: auto;
 }
 
+.reader-summary-rich--math {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.reader-summary-rich--math .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+
 .reader-comments {
   margin-top: 2rem;
   padding-top: 1.5rem;
