@@ -157,36 +157,36 @@ export async function fetchDailyQuestion(
   return res.json() as Promise<DailyQuestionResponse>;
 }
 
-export type DailyDairPaperHistoryEntry = {
-  shownCount: number;
-  lastShownAt?: string;
-};
-
-export type DailyDairPaperResponse = {
+export type HfDailyPaperResponse = {
   title: string;
   arxivId: string;
   arxivAbsUrl: string;
   abstractPlain: string;
   generatedAt: string;
-  model?: string;
-  selection?: "gemini" | "fallback";
 };
 
-export async function fetchDailyDairPaper(
-  slotKey: string,
-  history: Record<string, DailyDairPaperHistoryEntry>
-): Promise<DailyDairPaperResponse> {
-  const endpoint = `${getApiBase()}/api/ai/daily-dair-paper`;
+export async function fetchHfDailyPaper(params: {
+  slotKey: string;
+  weekKey: string;
+  readPaperIds: string[];
+  excludePaperIds: string[];
+}): Promise<HfDailyPaperResponse> {
+  const endpoint = `${getApiBase()}/api/ai/hf-daily-paper`;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ slotKey, history }),
+    body: JSON.stringify({
+      slotKey: params.slotKey,
+      weekKey: params.weekKey,
+      readPaperIds: params.readPaperIds,
+      excludePaperIds: params.excludePaperIds,
+    }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
   }
-  return res.json() as Promise<DailyDairPaperResponse>;
+  return res.json() as Promise<HfDailyPaperResponse>;
 }
 
 export type ImproveAnswerResponse = {

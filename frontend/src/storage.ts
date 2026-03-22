@@ -9,8 +9,9 @@ const READ_STATS_KEY = "rss_read_stats_v1";
 const MACRO_WRAP_CACHE_KEY = "rss_macro_wrap_cache_v1";
 const DAILY_QUESTION_CACHE_KEY = "rss_daily_question_cache_v1";
 const DAILY_QUESTION_HISTORY_KEY = "rss_daily_question_history_v1";
-const DAIR_PAPER_CACHE_KEY = "rss_dair_paper_cache_v1";
-const DAIR_PAPER_HISTORY_KEY = "rss_dair_paper_history_v1";
+/** HF weekly paper cache (slot + ISO week + stable paper id). */
+const HF_PAPER_CACHE_KEY = "rss_hf_paper_cache_v1";
+const LEGACY_DAIR_PAPER_CACHE_KEY = "rss_dair_paper_cache_v1";
 const IMPROVED_ANSWER_CACHE_KEY = "rss_improved_answer_cache_v1";
 const FEED_ITEM_VOTES_KEY = "rss_feed_item_votes_v1";
 const FEED_ITEM_VOTES_MAX = 3000;
@@ -20,8 +21,8 @@ const IMPROVED_ANSWER_TTL_MS = 12 * 60 * 60 * 1000;
 const IMPROVED_ANSWER_MAX = 50;
 const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
-/** Hardcoded source id for Daily DAIR Paper (Gemini + arXiv). */
-export const DAIR_DAILY_PAPER_SOURCE_ID = "dair-daily-paper";
+/** Hardcoded source id: Hugging Face weekly papers list + arXiv metadata. */
+export const HF_DAILY_PAPER_SOURCE_ID = "hf-daily-paper";
 
 export type RssSource = { id: string; name: string; url: string };
 
@@ -139,7 +140,12 @@ export type DailyQuestionCache = {
 
 export type DailyPaperCache = {
   slotKey: string;
-  arxivId: string;
+  /** ISO week key YYYY-Www; must match active HF weekly list. */
+  weekKey: string;
+  /** US/Eastern calendar day (same as DayContext.dayKey). */
+  dayKey: string;
+  /** HF / arXiv id e.g. 2603.16870 */
+  paperId: string;
   item: CachedFeedItem;
 };
 
@@ -147,9 +153,6 @@ export type DailyQuestionHistoryEntry = {
   shownCount: number;
   lastShownAt?: string;
 };
-
-/** History for DAIR paper picks; keyed by arXiv id (e.g. 1706.03762). */
-export type DailyPaperHistoryEntry = DailyQuestionHistoryEntry;
 
 type ImprovedAnswerCacheEntry = {
   answer: string;
@@ -189,7 +192,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
   { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
   { id: DAILY_QUESTION_SOURCE_ID, name: "Daily Interview Question", url: "https://flow.local/daily-interview-question" },
-  { id: DAIR_DAILY_PAPER_SOURCE_ID, name: "Daily DAIR Paper", url: "https://flow.local/dair-daily-paper" },
+  { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" },
 ];
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -303,6 +306,11 @@ function weekKey(d: Date): string {
   return `${date.getFullYear()}-W${String(weekNo).padStart(2, "0")}`;
 }
 
+/** ISO week string for Hugging Face `/papers/week/YYYY-Www` (aligned with server). */
+export function getIsoWeekKey(at: Date = new Date()): string {
+  return weekKey(at);
+}
+
 function normalizeBucket(bucket: SourceReadStatsBucket | undefined, now: Date): SourceReadStatsBucket {
   const day = todayKey(now);
   const week = weekKey(now);
@@ -350,8 +358,23 @@ function cleanupSeenItems(store: ReadStatsStore, nowMs: number): void {
 }
 
 export function loadSources(): RssSource[] {
-  const stored = loadJson<RssSource[]>(SOURCES_KEY, []);
+  let stored = loadJson<RssSource[]>(SOURCES_KEY, []);
   if (stored.length > 0) {
+    const mapped = stored.map((s) =>
+      s.id === "dair-daily-paper"
+        ? { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" }
+        : s
+    );
+    const seenIds = new Set<string>();
+    const deduped = mapped.filter((s) => {
+      if (seenIds.has(s.id)) return false;
+      seenIds.add(s.id);
+      return true;
+    });
+    if (JSON.stringify(deduped) !== JSON.stringify(stored)) {
+      saveJson(SOURCES_KEY, deduped);
+      stored = deduped;
+    }
     // Lightweight migration: add newly introduced defaults for existing users if missing.
     const missing: RssSource[] = [];
     if (!stored.some((s) => s.id === "blind")) {
@@ -378,11 +401,11 @@ export function loadSources(): RssSource[] {
         url: "https://flow.local/daily-interview-question",
       });
     }
-    if (!stored.some((s) => s.id === DAIR_DAILY_PAPER_SOURCE_ID)) {
+    if (!stored.some((s) => s.id === HF_DAILY_PAPER_SOURCE_ID)) {
       missing.push({
-        id: DAIR_DAILY_PAPER_SOURCE_ID,
-        name: "Daily DAIR Paper",
-        url: "https://flow.local/dair-daily-paper",
+        id: HF_DAILY_PAPER_SOURCE_ID,
+        name: "Daily HF Paper",
+        url: "https://flow.local/hf-daily-paper",
       });
     }
     if (missing.length > 0) {
@@ -551,46 +574,62 @@ export function markDailyQuestionShown(questionId: string, atIso: string = new D
 }
 
 export function loadDailyPaperCache(): DailyPaperCache | null {
-  const cached = loadJson<DailyPaperCache | null>(DAIR_PAPER_CACHE_KEY, null);
-  if (!cached || typeof cached !== "object") return null;
-  if (typeof cached.slotKey !== "string" || !cached.slotKey.trim()) return null;
-  if (typeof cached.arxivId !== "string" || !cached.arxivId.trim()) return null;
-  if (!cached.item || typeof cached.item !== "object") return null;
-  if (typeof cached.item.id !== "string" || typeof cached.item.title !== "string") return null;
-  return cached;
+  const raw = loadJson<unknown>(HF_PAPER_CACHE_KEY, null);
+  const normalized = normalizeDailyPaperCache(raw);
+  if (normalized) return normalized;
+  const legacy = loadJson<unknown>(LEGACY_DAIR_PAPER_CACHE_KEY, null);
+  return normalizeDailyPaperCache(legacy);
+}
+
+function normalizeDailyPaperCache(raw: unknown): DailyPaperCache | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.slotKey !== "string" || !c.slotKey.trim()) return null;
+  if (!c.item || typeof c.item !== "object") return null;
+  const item = c.item as Record<string, unknown>;
+  if (typeof item.id !== "string" || typeof item.title !== "string") return null;
+  const weekKey = typeof c.weekKey === "string" ? c.weekKey.trim() : "";
+  const dayKey = typeof c.dayKey === "string" ? c.dayKey.trim() : "";
+  const paperId =
+    typeof c.paperId === "string"
+      ? c.paperId.trim()
+      : typeof c.arxivId === "string"
+        ? c.arxivId.trim()
+        : "";
+  if (!weekKey || !dayKey || !paperId) return null;
+  return {
+    slotKey: c.slotKey.trim(),
+    weekKey,
+    dayKey,
+    paperId,
+    item: c.item as CachedFeedItem,
+  };
 }
 
 export function saveDailyPaperCache(cache: DailyPaperCache): void {
-  saveJson(DAIR_PAPER_CACHE_KEY, cache);
+  saveJson(HF_PAPER_CACHE_KEY, cache);
 }
 
-export function loadDailyPaperHistory(): Record<string, DailyPaperHistoryEntry> {
-  const raw = loadJson<Record<string, DailyPaperHistoryEntry> | null>(DAIR_PAPER_HISTORY_KEY, null);
-  if (!raw || typeof raw !== "object") return {};
-  const out: Record<string, DailyPaperHistoryEntry> = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (!k || !v || typeof v !== "object") continue;
-    const shownCount = Number.isFinite(v.shownCount) ? Math.max(0, Math.floor(v.shownCount)) : 0;
-    const lastShownAt = typeof v.lastShownAt === "string" ? v.lastShownAt : undefined;
-    out[k] = { shownCount, lastShownAt };
+/** arXiv-style ids from read stats (`hf-paper-{id}` keys). */
+export function loadReadHfPaperIds(): string[] {
+  const store = loadReadStatsStore();
+  const prefix = "hf-paper-";
+  const out: string[] = [];
+  for (const k of Object.keys(store.seenItemIds)) {
+    if (!k.startsWith(prefix)) continue;
+    const id = k.slice(prefix.length).trim();
+    if (/^\d{4}\.\d{4,5}$/.test(id)) out.push(id);
   }
   return out;
 }
 
-export function saveDailyPaperHistory(history: Record<string, DailyPaperHistoryEntry>): void {
-  saveJson(DAIR_PAPER_HISTORY_KEY, history);
-}
-
-export function markDairPaperShown(arxivId: string, atIso: string = new Date().toISOString()): void {
-  const id = arxivId.trim();
-  if (!id) return;
-  const history = loadDailyPaperHistory();
-  const prev = history[id] ?? { shownCount: 0 };
-  history[id] = {
-    shownCount: (prev.shownCount ?? 0) + 1,
-    lastShownAt: atIso,
-  };
-  saveDailyPaperHistory(history);
+/** Exclude the paper already shown in the sibling AM/PM slot on the same calendar day. */
+export function getHfPaperExcludeIdsForSiblingSlot(day: DayContext, cached: DailyPaperCache | null): string[] {
+  if (!cached) return [];
+  if (cached.dayKey !== day.dayKey) return [];
+  if (cached.slotKey === day.slotKey) return [];
+  if (!cached.paperId) return [];
+  return [cached.paperId];
 }
 
 function loadImprovedAnswerStore(): Record<string, ImprovedAnswerCacheEntry> {

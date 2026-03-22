@@ -9,14 +9,14 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 - **Frontend**: SPA built with Vite + React + TypeScript. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
 - **Backend**: Multiple Vercel serverless functions under `/api/*`:
   - `GET /api/fetch` for source ingestion/normalization
-  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/daily-dair-paper`, `POST /api/ai/improve-answer`
+  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
 - **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
 - **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources.
 - **Special synthetic sources**:
   - Daily Macro Market Wrap: at most once per US/Eastern weekday, with cache fallback.
   - Daily Interview Question: deterministic per US/Eastern 12-hour slot (`AM` / `PM`) for up to ~2/day cadence.
-  - Daily DAIR Paper: one curated arXiv pick per **same** US/Eastern 12-hour slot as the interview question; Gemini chooses from [`data/dair_papers.json`](data/dair_papers.json) with a seeded fallback; title/abstract from the arXiv API; feed `link` is the real `arxiv.org/abs/...` URL for **Open original** and AI summarize/explain.
+  - **Daily HF Paper**: one pick per **same** US/Eastern 12-hour slot (`AM` / `PM`) as the interview question. The server loads [Hugging Face weekly papers](https://huggingface.co/papers) (`/papers/week/YYYY-Www`) in **page order**, skips papers already **opened in the reader** (`hf-paper-{id}` in read stats) and skips the sibling slot’s paper for the same calendar day; title/abstract from the **arXiv API**; `link` is `arxiv.org/abs/...`. If nothing in the current week qualifies, the API returns an error (no older-week fallback). Read IDs expire with the same TTL as other seen items (~30 days).
 - **Reader behavior**:
   - AI summary for regular items.
   - Daily question reader supports `Show reference answer` and `Generate better answer`.
@@ -41,7 +41,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Comment renderer preserves list and code/pre tags to better match original Reddit formatting.
 - **Caching in `localStorage`**:
   - Sources, hidden items, merged feed cache, read stats.
-  - Daily macro wrap cache, daily question cache/history, and daily DAIR paper cache/history.
+  - Daily macro wrap cache, daily question cache/history, and daily HF paper cache (slot + ISO week + stable paper id).
   - Improved-answer cache with TTL + entry cap.
 
 ---
@@ -60,11 +60,10 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 │       ├── explain.ts            # POST /api/ai/explain — “Explain simply” (higher maxOutputTokens; 503 + friendly message if still truncated)
 │       ├── macro-wrap.ts         # POST /api/ai/macro-wrap
 │       ├── daily-question.ts     # POST /api/ai/daily-question (12-hour cadence key support)
-│       ├── daily-dair-paper.ts   # POST /api/ai/daily-dair-paper (Gemini pick + arXiv metadata)
+│       ├── hf-daily-paper.ts     # POST /api/ai/hf-daily-paper (HF weekly list order + arXiv metadata)
 │       └── improve-answer.ts     # POST /api/ai/improve-answer
 ├── data/
-│   ├── daily_questions.csv       # Daily interview question bank
-│   └── dair_papers.json          # arXiv id candidates for Daily DAIR Paper (Gemini + fallback)
+│   └── daily_questions.csv       # Daily interview question bank
 ├── frontend/
 │   ├── public/
 │   │   └── manifest.json         # PWA manifest for Add to Home Screen
@@ -208,7 +207,7 @@ No other environment variables are required for the current implementation.
   - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear “output limit” message instead of a half sentence.
   - `POST /api/ai/macro-wrap`
   - `POST /api/ai/daily-question`
-  - `POST /api/ai/daily-dair-paper` — `{ slotKey?, history? }`. Picks one `arxivId` from `data/dair_papers.json` via Gemini (JSON-only, must be in the list) or a **seeded fallback** aligned with client history; fetches title/abstract from the **arXiv Atom API**. Returns `{ title, arxivId, arxivAbsUrl, abstractPlain, generatedAt, model?, selection? }`. Client caches per `slotKey` (same AM/PM cadence as daily interview question).
+  - `POST /api/ai/hf-daily-paper` — `{ slotKey?, weekKey, readPaperIds?, excludePaperIds? }`. `weekKey` is ISO `YYYY-Www` (same as client `getIsoWeekKey()`). Fetches `https://huggingface.co/papers/week/{weekKey}`, parses paper ids in **first-seen URL order**, picks the first id not in `readPaperIds` ∪ `excludePaperIds`. Returns `{ title, arxivId, arxivAbsUrl, abstractPlain, generatedAt }` or **503** if no eligible paper. Client uses stable feed item ids `hf-paper-{arxivId}` and caches per `slotKey` + `weekKey`.
   - `POST /api/ai/improve-answer` — `{ question, referenceAnswer, category? }`. Default prompt targets system-style answers; **`category: "Probability"`** uses a probability/statistics prompt and asks for LaTeX math (`$...$`, `$$...$$`). The reader passes category from the daily question card and renders math with KaTeX after Markdown.
 - **Comments**
   - `GET /api/comments?url=<reddit_post_url>`
@@ -226,6 +225,5 @@ No other environment variables are required for the current implementation.
 - `rss_macro_wrap_cache_v1`: cached daily macro wrap.
 - `rss_daily_question_cache_v1`: cached daily interview question item.
 - `rss_daily_question_history_v1`: question show history.
-- `rss_dair_paper_cache_v1`: cached Daily DAIR Paper feed item (slot key + arXiv id).
-- `rss_dair_paper_history_v1`: per–arXiv id show history for deprioritizing repeats.
+- `rss_hf_paper_cache_v1`: cached Daily HF Paper (slot key, ISO week, day key, paper id, item). Legacy `rss_dair_paper_cache_v1` is ignored unless migrated.
 - `rss_improved_answer_cache_v1`: improved-answer cache (12h TTL, max 50 entries).

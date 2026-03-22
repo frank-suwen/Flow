@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { FeedItem } from "./api";
-import { fetchDailyDairPaper, fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
+import { fetchHfDailyPaper, fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
 import {
   clearReadStats,
   getMacroWrapCadenceContext,
@@ -10,12 +10,13 @@ import {
   loadDailyQuestionCache,
   loadDailyQuestionHistory,
   loadDailyPaperCache,
-  loadDailyPaperHistory,
   loadMacroWrapCache,
   markDailyQuestionShown,
-  markDairPaperShown,
   saveDailyQuestionCache,
   saveDailyPaperCache,
+  getIsoWeekKey,
+  loadReadHfPaperIds,
+  getHfPaperExcludeIdsForSiblingSlot,
   saveMacroWrapCache,
   recordItemRead,
   loadReadStatsBySource,
@@ -31,7 +32,7 @@ import {
   type SourceReadStats,
   type RssSource,
   type FeedItemVoteRecord,
-  DAIR_DAILY_PAPER_SOURCE_ID,
+  HF_DAILY_PAPER_SOURCE_ID,
 } from "./storage";
 import { FeedList } from "./FeedList";
 import { ReaderView } from "./ReaderView";
@@ -305,19 +306,24 @@ export default function App() {
           nextSummary.updated += 1;
           continue;
         }
-        if (src.id === DAIR_DAILY_PAPER_SOURCE_ID) {
+        if (src.id === HF_DAILY_PAPER_SOURCE_ID) {
           const day = getUsEasternDayContext();
-          const dairCached = loadDailyPaperCache();
-          if (dairCached && dairCached.slotKey === day.slotKey) {
+          const weekKey = getIsoWeekKey();
+          const paperCached = loadDailyPaperCache();
+          if (
+            paperCached &&
+            paperCached.slotKey === day.slotKey &&
+            paperCached.weekKey === weekKey
+          ) {
             results.push({
               sourceId: src.id,
               sourceName: src.name,
               items: [{
-                id: dairCached.item.id,
-                title: dairCached.item.title,
-                link: dairCached.item.link,
-                publishedAt: dairCached.item.publishedAt,
-                description: dairCached.item.description,
+                id: paperCached.item.id,
+                title: paperCached.item.title,
+                link: paperCached.item.link,
+                publishedAt: paperCached.item.publishedAt,
+                description: paperCached.item.description,
               }],
             });
             nextSummary.cached += 1;
@@ -325,15 +331,22 @@ export default function App() {
           }
 
           try {
-            const history = loadDailyPaperHistory();
-            const paper = await fetchDailyDairPaper(day.slotKey, history);
+            const readPaperIds = loadReadHfPaperIds();
+            const excludePaperIds = getHfPaperExcludeIdsForSiblingSlot(day, paperCached);
+            const paper = await fetchHfDailyPaper({
+              slotKey: day.slotKey,
+              weekKey,
+              readPaperIds,
+              excludePaperIds,
+            });
             const description = [
               `<p><a href="${paper.arxivAbsUrl}" target="_blank" rel="noopener noreferrer">Open on arXiv</a></p>`,
               "<hr>",
               `<p>${escapeHtml(paper.abstractPlain)}</p>`,
             ].join("\n");
+            const stableId = `hf-paper-${paper.arxivId}`;
             const item: FeedItem = {
-              id: `dair-paper-${day.slotKey}`,
+              id: stableId,
               title: paper.title,
               link: paper.arxivAbsUrl,
               publishedAt: paper.generatedAt,
@@ -341,31 +354,34 @@ export default function App() {
             };
             saveDailyPaperCache({
               slotKey: day.slotKey,
-              arxivId: paper.arxivId,
+              weekKey,
+              dayKey: day.dayKey,
+              paperId: paper.arxivId,
               item: { ...item, sourceName: src.name, sourceId: src.id },
             });
-            markDairPaperShown(paper.arxivId, paper.generatedAt);
             results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
             nextSummary.updated += 1;
-          } catch (dairErr) {
-            if (dairCached) {
+          } catch (hfErr) {
+            if (paperCached) {
               results.push({
                 sourceId: src.id,
                 sourceName: src.name,
                 items: [{
-                  id: dairCached.item.id,
-                  title: `${dairCached.item.title} (cached)`,
-                  link: dairCached.item.link,
-                  publishedAt: dairCached.item.publishedAt,
-                  description: dairCached.item.description,
+                  id: paperCached.item.id,
+                  title: `${paperCached.item.title} (cached)`,
+                  link: paperCached.item.link,
+                  publishedAt: paperCached.item.publishedAt,
+                  description: paperCached.item.description,
                 }],
               });
               nextErrors[src.id] =
-                "Daily DAIR Paper is temporarily unavailable. Showing last cached paper.";
+                hfErr instanceof Error
+                  ? hfErr.message
+                  : "Daily HF Paper is temporarily unavailable. Showing last cached paper.";
               nextSummary.cached += 1;
               continue;
             }
-            throw dairErr;
+            throw hfErr;
           }
           continue;
         }
