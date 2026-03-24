@@ -189,6 +189,138 @@ export async function fetchHfDailyPaper(params: {
   return res.json() as Promise<HfDailyPaperResponse>;
 }
 
+export type PaperDeepReadResponse = {
+  deepReadMarkdown: string;
+  nextStepsMarkdown: string;
+  model?: string;
+};
+
+export async function fetchPaperDeepRead(params: {
+  title: string;
+  abstractPlain: string;
+  summary?: string;
+  link?: string;
+}): Promise<PaperDeepReadResponse> {
+  const endpoint = `${getApiBase()}/api/ai/paper-deep-read`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: params.title,
+      abstractPlain: params.abstractPlain,
+      ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
+      ...(params.link?.trim() ? { link: params.link.trim() } : {}),
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      (body as { details?: string })?.details ??
+        (body as { error?: string })?.error ??
+        `HTTP ${res.status}`
+    );
+  }
+  return res.json() as Promise<PaperDeepReadResponse>;
+}
+
+export type PaperAssistPreset = "novelty" | "assumptions" | "reproduce";
+
+export type PaperAssistChatMessage = { role: "user" | "assistant"; content: string };
+
+export type PaperAssistResponse = {
+  answer: string;
+  model?: string;
+};
+
+export async function fetchPaperAssistPreset(params: {
+  title: string;
+  abstractPlain: string;
+  summary?: string;
+  preset: PaperAssistPreset;
+}): Promise<PaperAssistResponse> {
+  const endpoint = `${getApiBase()}/api/ai/paper-assist`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "preset",
+      title: params.title,
+      abstractPlain: params.abstractPlain,
+      preset: params.preset,
+      ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      (body as { details?: string })?.details ??
+        (body as { error?: string })?.error ??
+        `HTTP ${res.status}`
+    );
+  }
+  return res.json() as Promise<PaperAssistResponse>;
+}
+
+export async function fetchPaperAssistTerm(params: {
+  title: string;
+  abstractPlain: string;
+  summary?: string;
+  term: string;
+  context: string;
+}): Promise<PaperAssistResponse> {
+  const endpoint = `${getApiBase()}/api/ai/paper-assist`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "term",
+      title: params.title,
+      abstractPlain: params.abstractPlain,
+      term: params.term,
+      context: params.context,
+      ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      (body as { details?: string })?.details ??
+        (body as { error?: string })?.error ??
+        `HTTP ${res.status}`
+    );
+  }
+  return res.json() as Promise<PaperAssistResponse>;
+}
+
+export async function fetchPaperAssistChat(params: {
+  title: string;
+  abstractPlain: string;
+  summary?: string;
+  messages: PaperAssistChatMessage[];
+}): Promise<PaperAssistResponse> {
+  const endpoint = `${getApiBase()}/api/ai/paper-assist`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "chat",
+      title: params.title,
+      abstractPlain: params.abstractPlain,
+      messages: params.messages,
+      ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      (body as { details?: string })?.details ??
+        (body as { error?: string })?.error ??
+        `HTTP ${res.status}`
+    );
+  }
+  return res.json() as Promise<PaperAssistResponse>;
+}
+
 export type ImproveAnswerResponse = {
   answer: string;
   model?: string;

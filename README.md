@@ -9,7 +9,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 - **Frontend**: SPA built with Vite + React + TypeScript. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
 - **Backend**: Multiple Vercel serverless functions under `/api/*`:
   - `GET /api/fetch` for source ingestion/normalization
-  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`
+  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`, `POST /api/ai/paper-deep-read`, `POST /api/ai/paper-assist`
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
 - **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
 - **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources.
@@ -21,6 +21,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - AI summary for regular items.
   - Daily question reader supports `Show reference answer` and `Generate better answer`.
   - Improved answers are generated as Markdown, sanitized, and cached locally (12h TTL, max 50 entries).
+  - **Paper deep dive** (reader): for **Daily HF Paper** items or any feed item whose link is an **arXiv abstract** (`arxiv.org/abs/...`), the reader shows **Deep dive** — structured analysis + next steps (`paper-deep-read`), preset quick questions, term-from-selection, and grounded follow-up chat (`paper-assist`). Uses title + abstract from the item (and optional AI summary if present). Responses are Markdown + KaTeX; state is cached under `rss_paper_dive_cache_v1` (7-day TTL, max 40 item entries).
   - External-link return scroll restoration is handled explicitly in reader view.
 - **Comments behavior**:
   - Reddit comments: JSON-first with RSS fallback.
@@ -43,6 +44,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Sources, hidden items, merged feed cache, read stats.
   - Daily macro wrap cache, daily question cache/history, and daily HF paper cache (slot + ISO week + stable paper id).
   - Improved-answer cache with TTL + entry cap.
+  - Paper deep-dive cache (`rss_paper_dive_cache_v1`): per-item deep read, preset answers, and chat transcript.
 
 ---
 
@@ -61,7 +63,9 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 │       ├── macro-wrap.ts         # POST /api/ai/macro-wrap
 │       ├── daily-question.ts     # POST /api/ai/daily-question (12-hour cadence key support)
 │       ├── hf-daily-paper.ts     # POST /api/ai/hf-daily-paper (HF weekly list order + arXiv metadata)
-│       └── improve-answer.ts     # POST /api/ai/improve-answer
+│       ├── improve-answer.ts     # POST /api/ai/improve-answer
+│       ├── paper-deep-read.ts    # POST /api/ai/paper-deep-read (structured analysis + next steps, Gemini JSON)
+│       └── paper-assist.ts       # POST /api/ai/paper-assist (presets | term | chat)
 ├── data/
 │   └── daily_questions.csv       # Daily interview question bank
 ├── frontend/
@@ -70,6 +74,8 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 │   ├── src/
 │   │   ├── App.tsx               # App orchestration, source refresh pipeline, view switching
 │   │   ├── ReaderView.tsx        # In-app reader, AI actions, comments, refresh UX
+│   │   ├── PaperDeepDivePanel.tsx # Paper deep dive (HF daily + arXiv links)
+│   │   ├── paperUtils.ts         # Eligibility + abstract extraction for deep dive
 │   │   ├── FeedList.tsx          # Merged feed list; hide/open/share
 │   │   ├── Header.tsx
 │   │   ├── BottomNav.tsx
@@ -190,7 +196,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - **Set** only when the frontend runs on a different origin (e.g. local Vite dev against a deployed API). Example: `VITE_API_BASE_URL=https://flow-xxx.vercel.app` in `frontend/.env`.
 
 - **`GEMINI_API_KEY`**  
-  Optional. Used by backend AI features (e.g. Gemini). Get a key at [Google AI Studio](https://aistudio.google.com/api-keys).  
+  Optional. Used by backend AI features (summarize, explain, daily question, HF daily paper, improve answer, **paper deep read**, **paper assist**, etc.). Get a key at [Google AI Studio](https://aistudio.google.com/api-keys).  
   - **Local:** Copy `.env.example` to `.env` and set `GEMINI_API_KEY=your_key`. Do not commit `.env`.  
   - **Vercel:** Project → Settings → Environment Variables → add `GEMINI_API_KEY` with your key.
 
@@ -209,6 +215,11 @@ No other environment variables are required for the current implementation.
   - `POST /api/ai/daily-question`
   - `POST /api/ai/hf-daily-paper` — `{ slotKey?, weekKey, readPaperIds?, excludePaperIds? }`. `weekKey` is ISO `YYYY-Www` (same as client `getIsoWeekKey()`). Fetches `https://huggingface.co/papers/week/{weekKey}`, parses paper ids in **first-seen URL order**, picks the first id not in `readPaperIds` ∪ `excludePaperIds`. Returns `{ title, arxivId, arxivAbsUrl, abstractPlain, generatedAt }` or **503** if no eligible paper. Client uses stable feed item ids `hf-paper-{arxivId}` and caches per `slotKey` + `weekKey`.
   - `POST /api/ai/improve-answer` — `{ question, referenceAnswer, category? }`. Default prompt targets system-style answers; **`category: "Probability"`** uses a probability/statistics prompt and asks for LaTeX math (`$...$`, `$$...$$`). The reader passes category from the daily question card and renders math with KaTeX after Markdown.
+  - `POST /api/ai/paper-deep-read` — `{ title?, abstractPlain, summary?, link? }`. Returns `{ deepReadMarkdown, nextStepsMarkdown, model? }` (Gemini JSON). High `maxOutputTokens`; grounded in provided text only; next steps avoid invented paper citations.
+  - `POST /api/ai/paper-assist` — discriminated by **`action`**:
+    - **`preset`** — `{ action: "preset", preset: "novelty" | "assumptions" | "reproduce", title?, abstractPlain, summary? }` → `{ answer, model? }`.
+    - **`term`** — `{ action: "term", term, context, title?, abstractPlain, summary? }` → `{ answer, model? }`.
+    - **`chat`** — `{ action: "chat", messages: { role, content }[], title?, abstractPlain, summary? }` → `{ answer, model? }`.
 - **Comments**
   - `GET /api/comments?url=<reddit_post_url>`
   - `GET /api/comments/hn?id=<hn_item_id>`
@@ -227,3 +238,4 @@ No other environment variables are required for the current implementation.
 - `rss_daily_question_history_v1`: question show history.
 - `rss_hf_paper_cache_v1`: cached Daily HF Paper (slot key, ISO week, day key, paper id, item). Legacy `rss_dair_paper_cache_v1` is ignored unless migrated.
 - `rss_improved_answer_cache_v1`: improved-answer cache (12h TTL, max 50 entries).
+- `rss_paper_dive_cache_v1`: paper deep-dive cache (7-day TTL, max 40 entries): deep read + next steps, per-preset answers, chat messages (trimmed server-side in storage helpers).

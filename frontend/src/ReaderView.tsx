@@ -1,6 +1,6 @@
 // FILE: frontend/src/ReaderView.tsx
 
-import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from "react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import renderMathInElement from "katex/contrib/auto-render";
@@ -20,6 +20,8 @@ import {
   type CommentThread,
 } from "./api";
 import { loadImprovedAnswerCache, saveImprovedAnswerCache } from "./storage";
+import { extractAbstractPlainFromDescription, isPaperDeepDiveEligible } from "./paperUtils";
+import { PaperDeepDivePanel } from "./PaperDeepDivePanel";
 import "./ReaderView.css";
 
 type Props = {
@@ -336,6 +338,11 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
       : rawDescription;
   const dailyFields = isDailyQuestion ? extractDailyQuestionFields(rawDescription) : null;
 
+  const abstractPlainForDive = useMemo(
+    () => extractAbstractPlainFromDescription(rawDescription),
+    [rawDescription]
+  );
+
   const sanitized = hasContent && isHtml
     ? DOMPurify.sanitize(visibleRawDescription, {
         ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img", "hr"],
@@ -559,6 +566,13 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
                 </>
               )}
             </div>
+            {hasContent && !isDailyQuestion && isPaperDeepDiveEligible(item) && (
+              <PaperDeepDivePanel
+                item={item}
+                abstractPlain={abstractPlainForDive}
+                summary={summary}
+              />
+            )}
           </>
         ) : (
           <p className="reader-no-content">

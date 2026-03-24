@@ -13,6 +13,10 @@ const DAILY_QUESTION_HISTORY_KEY = "rss_daily_question_history_v1";
 const HF_PAPER_CACHE_KEY = "rss_hf_paper_cache_v1";
 const LEGACY_DAIR_PAPER_CACHE_KEY = "rss_dair_paper_cache_v1";
 const IMPROVED_ANSWER_CACHE_KEY = "rss_improved_answer_cache_v1";
+const PAPER_DIVE_CACHE_KEY = "rss_paper_dive_cache_v1";
+const PAPER_DIVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const PAPER_DIVE_MAX_ENTRIES = 40;
+const PAPER_DIVE_MAX_CHAT_MESSAGES = 24;
 const FEED_ITEM_VOTES_KEY = "rss_feed_item_votes_v1";
 const FEED_ITEM_VOTES_MAX = 3000;
 const READ_ITEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -158,6 +162,21 @@ type ImprovedAnswerCacheEntry = {
   answer: string;
   cachedAt: string;
 };
+
+export type PaperPreset = "novelty" | "assumptions" | "reproduce";
+
+export type PaperDiveChatMessage = { role: "user" | "assistant"; content: string };
+
+export type PaperDiveCacheEntry = {
+  cachedAt: string;
+  deepReadMarkdown?: string;
+  nextStepsMarkdown?: string;
+  model?: string;
+  presets?: Partial<Record<PaperPreset, { text: string; model?: string; cachedAt: string }>>;
+  chatMessages?: PaperDiveChatMessage[];
+};
+
+type PaperDiveStoreFile = Record<string, PaperDiveCacheEntry>;
 
 type SourceReadStatsBucket = {
   dayKey: string;
@@ -676,4 +695,78 @@ export function saveImprovedAnswerCache(itemId: string, answer: string): void {
     cachedAt: new Date().toISOString(),
   };
   saveImprovedAnswerStore(store);
+}
+
+function loadPaperDiveStore(): PaperDiveStoreFile {
+  const raw = loadJson<PaperDiveStoreFile | null>(PAPER_DIVE_CACHE_KEY, null);
+  if (!raw || typeof raw !== "object") return {};
+  const now = Date.now();
+  const out: PaperDiveStoreFile = {};
+  for (const [itemId, entry] of Object.entries(raw)) {
+    if (!itemId || !entry || typeof entry !== "object") continue;
+    const cachedAt = typeof entry.cachedAt === "string" ? entry.cachedAt : "";
+    const ts = new Date(cachedAt).getTime();
+    if (!cachedAt || !Number.isFinite(ts) || now - ts > PAPER_DIVE_TTL_MS) continue;
+    out[itemId] = sanitizePaperDiveEntry(entry);
+  }
+  return out;
+}
+
+function sanitizePaperDiveEntry(entry: PaperDiveCacheEntry): PaperDiveCacheEntry {
+  const chat = Array.isArray(entry.chatMessages) ? entry.chatMessages.slice(-PAPER_DIVE_MAX_CHAT_MESSAGES) : undefined;
+  const cleanedChat = chat?.filter(
+    (m) =>
+      m &&
+      (m.role === "user" || m.role === "assistant") &&
+      typeof m.content === "string" &&
+      m.content.trim()
+  );
+  return {
+    ...entry,
+    ...(cleanedChat && cleanedChat.length > 0 ? { chatMessages: cleanedChat } : {}),
+  };
+}
+
+function savePaperDiveStore(store: PaperDiveStoreFile): void {
+  const entries = Object.entries(store)
+    .sort((a, b) => new Date(b[1].cachedAt).getTime() - new Date(a[1].cachedAt).getTime())
+    .slice(0, PAPER_DIVE_MAX_ENTRIES);
+  saveJson(PAPER_DIVE_CACHE_KEY, Object.fromEntries(entries));
+}
+
+export function loadPaperDiveEntry(itemId: string): PaperDiveCacheEntry | null {
+  const id = itemId.trim();
+  if (!id) return null;
+  const store = loadPaperDiveStore();
+  savePaperDiveStore(store);
+  const hit = store[id];
+  return hit ?? null;
+}
+
+export function mergePaperDiveCache(itemId: string, patch: Partial<PaperDiveCacheEntry>): void {
+  const id = itemId.trim();
+  if (!id) return;
+  const store = loadPaperDiveStore();
+  const prev = store[id] ?? { cachedAt: new Date().toISOString() };
+  const next: PaperDiveCacheEntry = {
+    ...prev,
+    ...patch,
+    cachedAt: new Date().toISOString(),
+    presets:
+      patch.presets != null ? { ...prev.presets, ...patch.presets } : prev.presets,
+    chatMessages: patch.chatMessages ?? prev.chatMessages,
+  };
+  store[id] = sanitizePaperDiveEntry(next);
+  savePaperDiveStore(store);
+}
+
+export function clearPaperDiveChat(itemId: string): void {
+  const id = itemId.trim();
+  if (!id) return;
+  const store = loadPaperDiveStore();
+  const prev = store[id];
+  if (!prev) return;
+  const { chatMessages: _, ...rest } = prev;
+  store[id] = { ...rest, cachedAt: new Date().toISOString() };
+  savePaperDiveStore(store);
 }

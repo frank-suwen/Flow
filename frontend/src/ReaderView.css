@@ -511,3 +511,5 @@
   font-size: 0.88rem;
   line-height: 1.45;
 }
+
+/* Paper deep dive: layout + chips + chat live in PaperDeepDivePanel.css (imported by that component). */

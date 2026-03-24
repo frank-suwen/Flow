@@ -1,0 +1,151 @@
+/* FILE: frontend/src/PaperDeepDivePanel.css */
+
+.reader-paper-dive {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border, #ddd);
+}
+
+.reader-paper-dive-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--muted, #555);
+}
+
+.reader-paper-dive-empty,
+.reader-paper-dive-hint {
+  margin: 0.35rem 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--muted, #666);
+}
+
+.reader-paper-dive-block {
+  margin-bottom: 1.25rem;
+}
+
+.reader-paper-dive-primary {
+  margin-bottom: 0.5rem;
+}
+
+.reader-paper-dive-section {
+  margin-top: 0.75rem;
+}
+
+.reader-paper-dive-subtitle {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--muted, #555);
+}
+
+.reader-paper-dive-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.reader-paper-dive-chip {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--border, #ccc);
+  background: var(--surface, #fff);
+  color: var(--text, inherit);
+  cursor: pointer;
+}
+
+.reader-paper-dive-chip:hover:not(:disabled) {
+  border-color: var(--accent, #06c);
+}
+
+.reader-paper-dive-chip:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.reader-paper-dive-preset-out {
+  margin-top: 0.75rem;
+}
+
+.reader-paper-dive-preset-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--muted, #555);
+}
+
+.reader-paper-dive-chat-block {
+  padding-top: 0.5rem;
+}
+
+.reader-paper-dive-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.reader-paper-dive-clear-chat {
+  font-size: 0.8rem;
+  padding: 0.25rem 0.5rem;
+  border: none;
+  background: transparent;
+  color: var(--accent, #06c);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.reader-paper-dive-chat-log {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  border-radius: 8px;
+  background: var(--bg, #f5f5f5);
+  border: 1px solid var(--border, #e0e0e0);
+}
+
+.reader-paper-dive-chat-bubble {
+  margin: 0.35rem 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.reader-paper-dive-chat-bubble--user {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #ddd);
+  margin-inline-start: 1rem;
+}
+
+.reader-paper-dive-chat-bubble--assistant {
+  background: rgba(0, 0, 0, 0.04);
+  margin-inline-end: 1rem;
+}
+
+.reader-paper-dive-chat-loading {
+  font-size: 0.85rem;
+  color: var(--muted, #666);
+  font-style: italic;
+}
+
+.reader-paper-dive-chat-input-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.reader-paper-dive-chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  font-size: 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border, #ccc);
+}
