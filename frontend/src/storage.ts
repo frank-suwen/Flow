@@ -209,6 +209,8 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "hn", name: "Hacker News", url: "https://hnrss.org/frontpage" },
   { id: "blind", name: "Blind", url: "https://www.teamblind.com" },
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
+  /** Medium-hosted RSS; custom-domain `netflixtechblog.com/feed` often fails from server IPs (TLS/403). */
+  { id: "netflix-tech-blog", name: "Netflix Tech Blog", url: "https://medium.com/feed/@NetflixTechBlog" },
   { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
   { id: DAILY_QUESTION_SOURCE_ID, name: "Daily Interview Question", url: "https://flow.local/daily-interview-question" },
   { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" },
@@ -379,11 +381,15 @@ function cleanupSeenItems(store: ReadStatsStore, nowMs: number): void {
 export function loadSources(): RssSource[] {
   let stored = loadJson<RssSource[]>(SOURCES_KEY, []);
   if (stored.length > 0) {
-    const mapped = stored.map((s) =>
-      s.id === "dair-daily-paper"
-        ? { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" }
-        : s
-    );
+    const mapped = stored.map((s) => {
+      if (s.id === "dair-daily-paper") {
+        return { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" };
+      }
+      if (s.id === "netflix-tech-blog" && /netflixtechblog\.com/i.test(s.url)) {
+        return { ...s, url: "https://medium.com/feed/@NetflixTechBlog" };
+      }
+      return s;
+    });
     const seenIds = new Set<string>();
     const deduped = mapped.filter((s) => {
       if (seenIds.has(s.id)) return false;
@@ -425,6 +431,13 @@ export function loadSources(): RssSource[] {
         id: HF_DAILY_PAPER_SOURCE_ID,
         name: "Daily HF Paper",
         url: "https://flow.local/hf-daily-paper",
+      });
+    }
+    if (!stored.some((s) => s.id === "netflix-tech-blog")) {
+      missing.push({
+        id: "netflix-tech-blog",
+        name: "Netflix Tech Blog",
+        url: "https://medium.com/feed/@NetflixTechBlog",
       });
     }
     if (missing.length > 0) {

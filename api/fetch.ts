@@ -149,19 +149,55 @@ async function fetchReddit(sourceUrl: string): Promise<FetchResponse> {
   return { sourceUrl, items }; // keep original sourceUrl in response
 }
 
-const RSS_USER_AGENT = "Mozilla/5.0 (compatible; FlowRSSReader/1.0; +https://github.com/flow-rss)";
+/**
+ * Netflix Tech Blog is served from Medium; the custom-domain feed `netflixtechblog.com/feed` often fails
+ * from serverless/datacenter fetch (TLS chain or 403). The same publication RSS works on `medium.com`.
+ */
+function normalizeRssFeedUrlForFetch(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "netflixtechblog.com" && /^\/feed\/?$/i.test(u.pathname)) {
+      return "https://medium.com/feed/@NetflixTechBlog";
+    }
+  } catch {
+    /* keep url */
+  }
+  return url;
+}
+
+/**
+ * Headers for generic RSS/Atom fetches. Medium and many publication hosts return 403 when
+ * User-Agent looks like a bot (e.g. "compatible; … Reader"); use a normal browser string.
+ */
+function rssFeedFetchHeaders(sourceUrl: string): Record<string, string> {
+  let referer = "https://example.com/";
+  try {
+    referer = `${new URL(sourceUrl).origin}/`;
+  } catch {
+    /* keep default */
+  }
+  return {
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    Referer: referer,
+  };
+}
 
 async function fetchRssOrAtom(sourceUrl: string): Promise<FetchResponse> {
-  const res = await fetch(sourceUrl, {
-    headers: { "User-Agent": RSS_USER_AGENT, Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml" },
+  const fetchUrl = normalizeRssFeedUrlForFetch(sourceUrl);
+  const res = await fetch(fetchUrl, {
+    headers: rssFeedFetchHeaders(fetchUrl),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const text = await res.text();
   const feed = await parser.parseString(text);
   const items: FeedItem[] = (feed.items ?? []).map((item) => {
-    const link = item.link ?? item.enclosure?.url ?? sourceUrl;
+    const link = item.link ?? item.enclosure?.url ?? fetchUrl;
     const publishedAt = toISO8601(item.pubDate ?? item.isoDate);
-    const id = stableId(sourceUrl, link, item.guid ?? item.id);
+    const id = stableId(fetchUrl, link, item.guid ?? item.id);
     const description =
       (item.content && String(item.content).trim()) ||
       (item.contentSnippet && String(item.contentSnippet).trim()) ||
@@ -176,7 +212,7 @@ async function fetchRssOrAtom(sourceUrl: string): Promise<FetchResponse> {
       commentCount: Number.isInteger(commentCount) && commentCount >= 0 ? commentCount : undefined,
     };
   });
-  return { sourceUrl, items };
+  return { sourceUrl: fetchUrl, items };
 }
 
 function isBlindUrl(url: string): boolean {

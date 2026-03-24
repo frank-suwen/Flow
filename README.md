@@ -184,7 +184,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari â†’ Share â†
    On any item, tap **Hide**. That item disappears and its ID is stored in `localStorage` under `rss_hidden_v1`; it will not show again on this device after future refreshes. This is device-only (no sync).
 
 3. **Sources**  
-   Tap **Sources** to add, edit, or delete feeds. Changes are saved in `localStorage` (`rss_sources_v1`). Defaults include a Reddit JSON feed and a couple of RSS/Atom feeds.
+   Tap **Sources** to add, edit, or delete feeds. Changes are saved in `localStorage` (`rss_sources_v1`). Defaults include a Reddit JSON feed, RSS/Atom feeds (e.g. CSS-Tricks, **Netflix Tech Blog** on `medium.com/feed/@NetflixTechBlog`), and synthetic daily sources.
 
 ---
 
