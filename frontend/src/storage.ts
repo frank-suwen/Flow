@@ -27,6 +27,8 @@ const MACRO_WRAP_SOURCE_ID = "macro-market-wrap";
 const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
 /** Hardcoded source id: Hugging Face weekly papers list + arXiv metadata. */
 export const HF_DAILY_PAPER_SOURCE_ID = "hf-daily-paper";
+/** Default Netflix Tech Blog RSS source (Medium). */
+export const NETFLIX_TECH_BLOG_SOURCE_ID = "netflix-tech-blog";
 
 export type RssSource = { id: string; name: string; url: string };
 
@@ -174,6 +176,9 @@ export type PaperDiveCacheEntry = {
   model?: string;
   presets?: Partial<Record<PaperPreset, { text: string; model?: string; cachedAt: string }>>;
   chatMessages?: PaperDiveChatMessage[];
+  /** Blog mode: cached plain excerpt from /api/article-text (avoid repeat fetches). */
+  articleExcerptPlain?: string;
+  articleExcerptCachedAt?: string;
 };
 
 type PaperDiveStoreFile = Record<string, PaperDiveCacheEntry>;
@@ -210,7 +215,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "blind", name: "Blind", url: "https://www.teamblind.com" },
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
   /** Medium-hosted RSS; custom-domain `netflixtechblog.com/feed` often fails from server IPs (TLS/403). */
-  { id: "netflix-tech-blog", name: "Netflix Tech Blog", url: "https://medium.com/feed/@NetflixTechBlog" },
+  { id: NETFLIX_TECH_BLOG_SOURCE_ID, name: "Netflix Tech Blog", url: "https://medium.com/feed/@NetflixTechBlog" },
   { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
   { id: DAILY_QUESTION_SOURCE_ID, name: "Daily Interview Question", url: "https://flow.local/daily-interview-question" },
   { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" },
@@ -385,7 +390,7 @@ export function loadSources(): RssSource[] {
       if (s.id === "dair-daily-paper") {
         return { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" };
       }
-      if (s.id === "netflix-tech-blog" && /netflixtechblog\.com/i.test(s.url)) {
+      if (s.id === NETFLIX_TECH_BLOG_SOURCE_ID && /netflixtechblog\.com/i.test(s.url)) {
         return { ...s, url: "https://medium.com/feed/@NetflixTechBlog" };
       }
       return s;
@@ -433,9 +438,9 @@ export function loadSources(): RssSource[] {
         url: "https://flow.local/hf-daily-paper",
       });
     }
-    if (!stored.some((s) => s.id === "netflix-tech-blog")) {
+    if (!stored.some((s) => s.id === NETFLIX_TECH_BLOG_SOURCE_ID)) {
       missing.push({
-        id: "netflix-tech-blog",
+        id: NETFLIX_TECH_BLOG_SOURCE_ID,
         name: "Netflix Tech Blog",
         url: "https://medium.com/feed/@NetflixTechBlog",
       });
@@ -768,6 +773,8 @@ export function mergePaperDiveCache(itemId: string, patch: Partial<PaperDiveCach
     presets:
       patch.presets != null ? { ...prev.presets, ...patch.presets } : prev.presets,
     chatMessages: patch.chatMessages ?? prev.chatMessages,
+    articleExcerptPlain: patch.articleExcerptPlain ?? prev.articleExcerptPlain,
+    articleExcerptCachedAt: patch.articleExcerptCachedAt ?? prev.articleExcerptCachedAt,
   };
   store[id] = sanitizePaperDiveEntry(next);
   savePaperDiveStore(store);

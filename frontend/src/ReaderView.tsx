@@ -20,7 +20,11 @@ import {
   type CommentThread,
 } from "./api";
 import { loadImprovedAnswerCache, saveImprovedAnswerCache } from "./storage";
-import { extractAbstractPlainFromDescription, isPaperDeepDiveEligible } from "./paperUtils";
+import {
+  extractAbstractPlainFromDescription,
+  isBlogDeepDiveEligible,
+  isPaperDeepDiveEligible,
+} from "./paperUtils";
 import { PaperDeepDivePanel } from "./PaperDeepDivePanel";
 import "./ReaderView.css";
 
@@ -343,6 +347,9 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
     [rawDescription]
   );
 
+  const blogDeepDiveEligible = !isDailyQuestion && isBlogDeepDiveEligible(item);
+  const paperDeepDiveEligible = !isDailyQuestion && isPaperDeepDiveEligible(item) && hasContent;
+
   const sanitized = hasContent && isHtml
     ? DOMPurify.sanitize(visibleRawDescription, {
         ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img", "hr"],
@@ -393,188 +400,274 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
             {relativeTime(item.publishedAt)} · {formatAbsolute(item.publishedAt)}
           </time>
         </div>
-        {hasContent ? (
-          <>
-            <div
-              className="reader-content"
-              dangerouslySetInnerHTML={{ __html: sanitized }}
-            />
-            <div className="reader-summarize-wrap">
-              {isDailyQuestion && hasDailyReferenceSection ? (
-                <>
-                  {!dailyAnswerVisible ? (
+        {hasContent && (
+          <div
+            className="reader-content"
+            dangerouslySetInnerHTML={{ __html: sanitized }}
+          />
+        )}
+        {!hasContent && blogDeepDiveEligible && (
+          <p className="reader-blog-hint">
+            No feed preview — Summarize loads the article from the link.
+          </p>
+        )}
+        {hasContent && (
+          <div className="reader-summarize-wrap">
+            {isDailyQuestion && hasDailyReferenceSection ? (
+              <>
+                {!dailyAnswerVisible ? (
+                  <button
+                    type="button"
+                    className="reader-summarize-btn"
+                    onClick={() => setDailyAnswerVisible(true)}
+                  >
+                    Show reference answer
+                  </button>
+                ) : (
+                  <div
+                    className="reader-content"
+                    dangerouslySetInnerHTML={{ __html: fullSanitized }}
+                  />
+                )}
+                <button
+                  type="button"
+                  className="reader-summarize-btn"
+                  onClick={() => {
+                    if (improvedAnswer && !improvedAnswerVisible) {
+                      setImprovedAnswerVisible(true);
+                      return;
+                    }
+                    if (!dailyFields) {
+                      setImprovedError("Could not parse question/answer payload.");
+                      return;
+                    }
+                    setImprovedError(null);
+                    setImprovedAnswer(null);
+                    setImprovedAnswerModel(null);
+                    setImprovedAnswerVisible(false);
+                    setImprovedLoading(true);
+                    fetchImprovedAnswer(
+                      dailyFields.question,
+                      dailyFields.referenceAnswer,
+                      dailyFields.category
+                    )
+                      .then((res) => {
+                        setImprovedAnswer(res.answer);
+                        setImprovedAnswerModel(res.model ?? null);
+                        setImprovedAnswerVisible(true);
+                        saveImprovedAnswerCache(item.id, res.answer);
+                        setImprovedLoading(false);
+                      })
+                      .catch((err) => {
+                        setImprovedError(err instanceof Error ? err.message : "Could not generate improved answer");
+                        setImprovedLoading(false);
+                      });
+                  }}
+                  disabled={improvedLoading}
+                  aria-busy={improvedLoading}
+                >
+                  {improvedLoading
+                    ? "Generating…"
+                    : improvedAnswer && !improvedAnswerVisible
+                      ? "Show better answer"
+                      : "Generate better answer"}
+                </button>
+                {improvedError && (
+                  <p className="reader-summarize-error" role="alert">
+                    {improvedError}
+                  </p>
+                )}
+                {improvedAnswer && improvedAnswerVisible && !improvedLoading && (
+                  <div className="reader-summary" aria-label="Improved answer">
+                    <h3 className="reader-summary-title">Improved Answer</h3>
+                    {improvedAnswerModel && (
+                      <p className="reader-summary-model">Generated by {improvedAnswerModel}</p>
+                    )}
+                    <div
+                      ref={improvedAnswerRef}
+                      className="reader-summary-rich reader-summary-rich--math"
+                      dangerouslySetInnerHTML={{ __html: improvedAnswerHtml }}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="reader-summarize-btn"
+                  onClick={() => {
+                    setSummaryError(null);
+                    setSummary(null);
+                    setSummaryModel(null);
+                    setExplanation(null);
+                    setExplanationModel(null);
+                    setExplanationError(null);
+                    setExplanationLoading(false);
+                    setSummaryLoading(true);
+                    fetchSummarize(item.title, rawDescription, item.link)
+                      .then((res) => {
+                        setSummary(res.summary);
+                        setSummaryModel(res.model ?? null);
+                        setSummaryLoading(false);
+                      })
+                      .catch((err) => {
+                        setSummaryError(err instanceof Error ? err.message : "Could not summarize");
+                        setSummaryLoading(false);
+                      });
+                  }}
+                  disabled={summaryLoading}
+                  aria-busy={summaryLoading}
+                >
+                  {summaryLoading ? "Summarizing…" : "Summarize"}
+                </button>
+                {summaryError && (
+                  <p className="reader-summarize-error" role="alert">
+                    {summaryError}
+                  </p>
+                )}
+                {summary && !summaryLoading && (
+                  <>
+                    <div className="reader-summary" aria-label="AI summary">
+                      <h3 className="reader-summary-title">Summary</h3>
+                      {summaryModel && (
+                        <p className="reader-summary-model">Generated by {summaryModel}</p>
+                      )}
+                      <p className="reader-summary-text">{summary}</p>
+                    </div>
                     <button
                       type="button"
                       className="reader-summarize-btn"
-                      onClick={() => setDailyAnswerVisible(true)}
+                      onClick={() => {
+                        if (!summary) return;
+                        setExplanationError(null);
+                        setExplanation(null);
+                        setExplanationModel(null);
+                        setExplanationLoading(true);
+                        fetchExplain(item.title, summary)
+                          .then((res) => {
+                            setExplanation(res.explanation);
+                            setExplanationModel(res.model ?? null);
+                            setExplanationLoading(false);
+                          })
+                          .catch((err) => {
+                            setExplanationError(err instanceof Error ? err.message : "Could not explain");
+                            setExplanationLoading(false);
+                          });
+                      }}
+                      disabled={explanationLoading}
+                      aria-busy={explanationLoading}
                     >
-                      Show reference answer
+                      {explanationLoading ? "Explaining…" : "Explain simply"}
                     </button>
-                  ) : (
-                    <div
-                      className="reader-content"
-                      dangerouslySetInnerHTML={{ __html: fullSanitized }}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="reader-summarize-btn"
-                    onClick={() => {
-                      if (improvedAnswer && !improvedAnswerVisible) {
-                        setImprovedAnswerVisible(true);
-                        return;
-                      }
-                      if (!dailyFields) {
-                        setImprovedError("Could not parse question/answer payload.");
-                        return;
-                      }
-                      setImprovedError(null);
-                      setImprovedAnswer(null);
-                      setImprovedAnswerModel(null);
-                      setImprovedAnswerVisible(false);
-                      setImprovedLoading(true);
-                      fetchImprovedAnswer(
-                        dailyFields.question,
-                        dailyFields.referenceAnswer,
-                        dailyFields.category
-                      )
-                        .then((res) => {
-                          setImprovedAnswer(res.answer);
-                          setImprovedAnswerModel(res.model ?? null);
-                          setImprovedAnswerVisible(true);
-                          saveImprovedAnswerCache(item.id, res.answer);
-                          setImprovedLoading(false);
-                        })
-                        .catch((err) => {
-                          setImprovedError(err instanceof Error ? err.message : "Could not generate improved answer");
-                          setImprovedLoading(false);
-                        });
-                    }}
-                    disabled={improvedLoading}
-                    aria-busy={improvedLoading}
-                  >
-                    {improvedLoading
-                      ? "Generating…"
-                      : improvedAnswer && !improvedAnswerVisible
-                        ? "Show better answer"
-                        : "Generate better answer"}
-                  </button>
-                  {improvedError && (
-                    <p className="reader-summarize-error" role="alert">
-                      {improvedError}
-                    </p>
-                  )}
-                  {improvedAnswer && improvedAnswerVisible && !improvedLoading && (
-                    <div className="reader-summary" aria-label="Improved answer">
-                      <h3 className="reader-summary-title">Improved Answer</h3>
-                      {improvedAnswerModel && (
-                        <p className="reader-summary-model">Generated by {improvedAnswerModel}</p>
-                      )}
-                      <div
-                        ref={improvedAnswerRef}
-                        className="reader-summary-rich reader-summary-rich--math"
-                        dangerouslySetInnerHTML={{ __html: improvedAnswerHtml }}
-                      />
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="reader-summarize-btn"
-                    onClick={() => {
-                      setSummaryError(null);
-                      setSummary(null);
-                      setSummaryModel(null);
-                      setExplanation(null);
-                      setExplanationModel(null);
-                      setExplanationError(null);
-                      setExplanationLoading(false);
-                      setSummaryLoading(true);
-                      fetchSummarize(item.title, rawDescription, item.link)
-                        .then((res) => {
-                          setSummary(res.summary);
-                          setSummaryModel(res.model ?? null);
-                          setSummaryLoading(false);
-                        })
-                        .catch((err) => {
-                          setSummaryError(err instanceof Error ? err.message : "Could not summarize");
-                          setSummaryLoading(false);
-                        });
-                    }}
-                    disabled={summaryLoading}
-                    aria-busy={summaryLoading}
-                  >
-                    {summaryLoading ? "Summarizing…" : "Summarize"}
-                  </button>
-                  {summaryError && (
-                    <p className="reader-summarize-error" role="alert">
-                      {summaryError}
-                    </p>
-                  )}
-                  {summary && !summaryLoading && (
-                    <>
-                      <div className="reader-summary" aria-label="AI summary">
-                        <h3 className="reader-summary-title">Summary</h3>
-                        {summaryModel && (
-                          <p className="reader-summary-model">Generated by {summaryModel}</p>
+                    {explanationError && (
+                      <p className="reader-summarize-error" role="alert">
+                        {explanationError}
+                      </p>
+                    )}
+                    {explanation && !explanationLoading && (
+                      <div className="reader-summary" aria-label="Simple explanation">
+                        <h3 className="reader-summary-title">Simple Explanation</h3>
+                        {explanationModel && (
+                          <p className="reader-summary-model">Generated by {explanationModel}</p>
                         )}
-                        <p className="reader-summary-text">{summary}</p>
+                        <p className="reader-summary-text">{explanation}</p>
                       </div>
-                      <button
-                        type="button"
-                        className="reader-summarize-btn"
-                        onClick={() => {
-                          if (!summary) return;
-                          setExplanationError(null);
-                          setExplanation(null);
-                          setExplanationModel(null);
-                          setExplanationLoading(true);
-                          fetchExplain(item.title, summary)
-                            .then((res) => {
-                              setExplanation(res.explanation);
-                              setExplanationModel(res.model ?? null);
-                              setExplanationLoading(false);
-                            })
-                            .catch((err) => {
-                              setExplanationError(err instanceof Error ? err.message : "Could not explain");
-                              setExplanationLoading(false);
-                            });
-                        }}
-                        disabled={explanationLoading}
-                        aria-busy={explanationLoading}
-                      >
-                        {explanationLoading ? "Explaining…" : "Explain simply"}
-                      </button>
-                      {explanationError && (
-                        <p className="reader-summarize-error" role="alert">
-                          {explanationError}
-                        </p>
-                      )}
-                      {explanation && !explanationLoading && (
-                        <div className="reader-summary" aria-label="Simple explanation">
-                          <h3 className="reader-summary-title">Simple Explanation</h3>
-                          {explanationModel && (
-                            <p className="reader-summary-model">Generated by {explanationModel}</p>
-                          )}
-                          <p className="reader-summary-text">{explanation}</p>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-            {hasContent && !isDailyQuestion && isPaperDeepDiveEligible(item) && (
-              <PaperDeepDivePanel
-                item={item}
-                abstractPlain={abstractPlainForDive}
-                summary={summary}
-              />
+                    )}
+                  </>
+                )}
+              </>
             )}
-          </>
-        ) : (
+          </div>
+        )}
+        {!hasContent && blogDeepDiveEligible && (
+          <div className="reader-summarize-wrap">
+            <button
+              type="button"
+              className="reader-summarize-btn"
+              onClick={() => {
+                setSummaryError(null);
+                setSummary(null);
+                setSummaryModel(null);
+                setExplanation(null);
+                setExplanationModel(null);
+                setExplanationError(null);
+                setExplanationLoading(false);
+                setSummaryLoading(true);
+                fetchSummarize(item.title, rawDescription, item.link)
+                  .then((res) => {
+                    setSummary(res.summary);
+                    setSummaryModel(res.model ?? null);
+                    setSummaryLoading(false);
+                  })
+                  .catch((err) => {
+                    setSummaryError(err instanceof Error ? err.message : "Could not summarize");
+                    setSummaryLoading(false);
+                  });
+              }}
+              disabled={summaryLoading}
+              aria-busy={summaryLoading}
+            >
+              {summaryLoading ? "Summarizing…" : "Summarize"}
+            </button>
+            {summaryError && (
+              <p className="reader-summarize-error" role="alert">
+                {summaryError}
+              </p>
+            )}
+            {summary && !summaryLoading && (
+              <>
+                <div className="reader-summary" aria-label="AI summary">
+                  <h3 className="reader-summary-title">Summary</h3>
+                  {summaryModel && (
+                    <p className="reader-summary-model">Generated by {summaryModel}</p>
+                  )}
+                  <p className="reader-summary-text">{summary}</p>
+                </div>
+                <button
+                  type="button"
+                  className="reader-summarize-btn"
+                  onClick={() => {
+                    if (!summary) return;
+                    setExplanationError(null);
+                    setExplanation(null);
+                    setExplanationModel(null);
+                    setExplanationLoading(true);
+                    fetchExplain(item.title, summary)
+                      .then((res) => {
+                        setExplanation(res.explanation);
+                        setExplanationModel(res.model ?? null);
+                        setExplanationLoading(false);
+                      })
+                      .catch((err) => {
+                        setExplanationError(err instanceof Error ? err.message : "Could not explain");
+                        setExplanationLoading(false);
+                      });
+                  }}
+                  disabled={explanationLoading}
+                  aria-busy={explanationLoading}
+                >
+                  {explanationLoading ? "Explaining…" : "Explain simply"}
+                </button>
+                {explanationError && (
+                  <p className="reader-summarize-error" role="alert">
+                    {explanationError}
+                  </p>
+                )}
+                {explanation && !explanationLoading && (
+                  <div className="reader-summary" aria-label="Simple explanation">
+                    <h3 className="reader-summary-title">Simple Explanation</h3>
+                    {explanationModel && (
+                      <p className="reader-summary-model">Generated by {explanationModel}</p>
+                    )}
+                    <p className="reader-summary-text">{explanation}</p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {!hasContent && !blogDeepDiveEligible && (
           <p className="reader-no-content">
             No preview.{" "}
             <button
@@ -585,6 +678,22 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
               Open original article
             </button>
           </p>
+        )}
+        {paperDeepDiveEligible && (
+          <PaperDeepDivePanel
+            item={item}
+            abstractPlain={abstractPlainForDive}
+            summary={summary}
+            variant="paper"
+          />
+        )}
+        {blogDeepDiveEligible && (
+          <PaperDeepDivePanel
+            item={item}
+            abstractPlain={abstractPlainForDive}
+            summary={summary}
+            variant="blog"
+          />
         )}
         {(isReddit || isHackerNews) && (
           <section className="reader-comments" aria-label="Top comments">

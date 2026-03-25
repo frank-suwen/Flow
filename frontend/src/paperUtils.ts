@@ -1,7 +1,7 @@
 // FILE: frontend/src/paperUtils.ts
 // Helpers for arXiv / Daily HF paper deep-dive features.
 
-import { HF_DAILY_PAPER_SOURCE_ID } from "./storage";
+import { HF_DAILY_PAPER_SOURCE_ID, NETFLIX_TECH_BLOG_SOURCE_ID } from "./storage";
 
 export function isPaperDeepDiveEligible(item: { sourceId: string; link: string }): boolean {
   if (item.sourceId === HF_DAILY_PAPER_SOURCE_ID) return true;
@@ -13,6 +13,24 @@ export function isPaperDeepDiveEligible(item: { sourceId: string; link: string }
   } catch {
     return false;
   }
+}
+
+/**
+ * Engineering-blog deep dive (server allowlist: netflixtechblog.com, medium.com).
+ * Paper mode takes precedence when both could apply.
+ */
+export function isBlogDeepDiveEligible(item: { sourceId: string; link: string }): boolean {
+  if (isPaperDeepDiveEligible(item)) return false;
+  if (item.sourceId === NETFLIX_TECH_BLOG_SOURCE_ID) return true;
+  try {
+    const u = new URL(item.link);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "netflixtechblog.com") return true;
+    if (host === "medium.com" || host.endsWith(".medium.com")) return true;
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 function decodeEntities(s: string): string {

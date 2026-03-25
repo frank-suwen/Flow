@@ -5,6 +5,7 @@
 //   { action: "term", title?, abstractPlain, summary?, term, context }
 //   { action: "chat", title?, abstractPlain, summary?, messages: {role,content}[] }
 
+import { fetchArticlePlainText, isBlogArticleUrlAllowed } from "../lib/articlePlainText";
 import { GEMINI_BASE, GEMINI_MODELS } from "./models";
 
 declare const process: { env: Record<string, string | undefined> };
@@ -18,6 +19,7 @@ const MAX_TERM_LEN = 120;
 const MAX_CONTEXT_LEN = 2000;
 const MAX_CHAT_MESSAGES = 14;
 const MAX_MESSAGE_CHARS = 4000;
+const MIN_CLIENT_GROUNDING_CHARS = 100;
 
 type Preset = "novelty" | "assumptions" | "reproduce";
 
@@ -75,6 +77,31 @@ function presetInstruction(preset: Preset): string {
         "Answer in 2-4 short paragraphs of plain prose (no JSON).",
         "Focus on: what a reader would need to reproduce or build on this work (datasets, compute, components) — only what is reasonable to infer from the abstract.",
         "Do not invent specific hyperparameters or URLs.",
+      ].join("\n");
+    default:
+      return "";
+  }
+}
+
+function presetInstructionBlog(preset: Preset): string {
+  switch (preset) {
+    case "novelty":
+      return [
+        "Answer in 2-4 short paragraphs of plain prose (no JSON).",
+        "Focus on: what is new, notable, or non-obvious in this post compared with typical practice, as far as the excerpt supports.",
+        "If the excerpt does not support a claim, say the excerpt does not specify.",
+      ].join("\n");
+    case "assumptions":
+      return [
+        "Answer in 2-4 short paragraphs of plain prose (no JSON).",
+        "Focus on: context, constraints, dependencies, or prior knowledge the post assumes.",
+        "If none are clear, say so briefly.",
+      ].join("\n");
+    case "reproduce":
+      return [
+        "Answer in 2-4 short paragraphs of plain prose (no JSON).",
+        "Focus on: practical or operational takeaways—what a reader might try, measure, or adopt—only what is reasonable to infer from the excerpt.",
+        "Do not invent specific URLs, version numbers, or internal tools not mentioned.",
       ].join("\n");
     default:
       return "";
@@ -150,17 +177,58 @@ export async function POST(request: Request): Promise<Response> {
       typeof body.abstractPlain === "string" ? body.abstractPlain.trim().slice(0, MAX_ABSTRACT_CHARS) : "";
     const summary =
       typeof body.summary === "string" ? body.summary.trim().slice(0, MAX_SUMMARY_CHARS) : "";
-
-    if (!abstractPlain) {
-      return new Response(JSON.stringify({ error: "Missing abstractPlain" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+    const contentMode = body.contentMode === "blog" ? "blog" : "paper";
+    let articleUrl = typeof body.articleUrl === "string" ? body.articleUrl.trim() : "";
+    try {
+      if (articleUrl) {
+        const u = new URL(articleUrl);
+        if (u.protocol !== "http:" && u.protocol !== "https:") articleUrl = "";
+      }
+    } catch {
+      articleUrl = "";
     }
 
+    let groundingPlain = "";
+    if (contentMode === "blog") {
+      if (!articleUrl) {
+        return new Response(JSON.stringify({ error: "blog mode requires articleUrl" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (!isBlogArticleUrlAllowed(articleUrl)) {
+        return new Response(JSON.stringify({ error: "articleUrl host not allowed" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (abstractPlain.length >= MIN_CLIENT_GROUNDING_CHARS) {
+        groundingPlain = abstractPlain;
+      } else {
+        try {
+          groundingPlain = (await fetchArticlePlainText(articleUrl)).slice(0, MAX_ABSTRACT_CHARS);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Could not fetch article";
+          return new Response(JSON.stringify({ error: msg, details: msg }), {
+            status: 502,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+    } else {
+      groundingPlain = abstractPlain;
+      if (!groundingPlain) {
+        return new Response(JSON.stringify({ error: "Missing abstractPlain" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    const bodyLabel = contentMode === "blog" ? "Article excerpt" : "Abstract";
     const baseContext = [
       title ? `Title: ${title}` : "",
-      `Abstract:\n${abstractPlain}`,
+      `${bodyLabel}:\n${groundingPlain}`,
       summary ? `\nOptional summary:\n${summary}` : "",
     ]
       .filter(Boolean)
@@ -174,16 +242,28 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
-      const prompt = [
-        "You help readers interrogate a research paper using ONLY the title and abstract below.",
-        "Stay grounded; do not invent citations or results.",
-        "",
-        presetInstruction(preset as Preset),
-        "",
-        baseContext,
-      ].join("\n");
+      const preamble =
+        contentMode === "blog"
+          ? [
+              "You help readers understand a technical blog post using ONLY the title and article excerpt below.",
+              "Stay grounded; do not invent quotes, metrics, or citations.",
+            ].join("\n")
+          : [
+              "You help readers interrogate a research paper using ONLY the title and abstract below.",
+              "Stay grounded; do not invent citations or results.",
+            ].join("\n");
+      const instr =
+        contentMode === "blog"
+          ? presetInstructionBlog(preset as Preset)
+          : presetInstruction(preset as Preset);
+      const prompt = [preamble, "", instr, "", baseContext].join("\n");
 
-      const result = await callGemini(apiKey, prompt, MAX_OUTPUT_TOKENS_PRESET, 0.28);
+      const result = await callGemini(
+        apiKey,
+        prompt,
+        MAX_OUTPUT_TOKENS_PRESET,
+        contentMode === "blog" ? 0.26 : 0.28
+      );
       if (!result) {
         return new Response(JSON.stringify({ error: "Paper assist failed" }), {
           status: 502,
@@ -205,10 +285,16 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
+      const ctxPhrase =
+        contentMode === "blog"
+          ? "IN CONTEXT of the article excerpt below."
+          : "IN CONTEXT of the paper abstract below.";
       const prompt = [
-        "Explain the following term or phrase IN CONTEXT of the paper abstract below.",
+        `Explain the following term or phrase ${ctxPhrase}`,
         "2-4 short paragraphs, plain prose, no JSON.",
-        "If the abstract does not use the term meaningfully, say so.",
+        contentMode === "blog"
+          ? "If the excerpt does not use the term meaningfully, say so."
+          : "If the abstract does not use the term meaningfully, say so.",
         "",
         `Term or phrase: ${term}`,
         context ? `Nearby context: ${context}` : "",
@@ -238,15 +324,26 @@ export async function POST(request: Request): Promise<Response> {
         });
       }
       const sliced = rawMessages.slice(-MAX_CHAT_MESSAGES);
-      const lines: string[] = [
-        "You answer follow-up questions about a paper using ONLY the title and abstract (and optional summary) below.",
-        "If the answer is not in the abstract, say you cannot tell from the abstract and suggest opening the full paper.",
-        "Be concise (a few short paragraphs). No JSON.",
-        "",
-        baseContext,
-        "",
-        "Conversation:",
-      ];
+      const lines: string[] =
+        contentMode === "blog"
+          ? [
+              "You answer follow-up questions about a blog post using ONLY the title and article excerpt (and optional summary) below.",
+              "If the answer is not in the excerpt, say you cannot tell from the available text and suggest opening the full post.",
+              "Be concise (a few short paragraphs). No JSON.",
+              "",
+              baseContext,
+              "",
+              "Conversation:",
+            ]
+          : [
+              "You answer follow-up questions about a paper using ONLY the title and abstract (and optional summary) below.",
+              "If the answer is not in the abstract, say you cannot tell from the abstract and suggest opening the full paper.",
+              "Be concise (a few short paragraphs). No JSON.",
+              "",
+              baseContext,
+              "",
+              "Conversation:",
+            ];
       for (const m of sliced) {
         if (!m || typeof m !== "object") continue;
         const role = (m as { role?: string }).role === "assistant" ? "assistant" : "user";

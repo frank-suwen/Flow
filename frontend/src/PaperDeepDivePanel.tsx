@@ -6,10 +6,12 @@ import { marked } from "marked";
 import renderMathInElement from "katex/contrib/auto-render";
 import type { MergedItem } from "./App";
 import {
+  fetchArticleExcerpt,
   fetchPaperAssistChat,
   fetchPaperAssistPreset,
   fetchPaperAssistTerm,
   fetchPaperDeepRead,
+  type DeepDiveContentMode,
   type PaperAssistChatMessage,
   type PaperAssistPreset,
 } from "./api";
@@ -25,6 +27,7 @@ type Props = {
   item: MergedItem;
   abstractPlain: string;
   summary: string | null;
+  variant?: DeepDiveContentMode;
 };
 
 function renderMarkdownToHtml(markdown: string): string {
@@ -54,13 +57,21 @@ function renderMarkdownToHtml(markdown: string): string {
   });
 }
 
-const PRESETS: { id: PaperAssistPreset; label: string }[] = [
+const PRESETS_PAPER: { id: PaperAssistPreset; label: string }[] = [
   { id: "novelty", label: "What’s novel?" },
   { id: "assumptions", label: "Key assumptions" },
   { id: "reproduce", label: "What’s needed to reproduce?" },
 ];
 
-export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
+const PRESETS_BLOG: { id: PaperAssistPreset; label: string }[] = [
+  { id: "novelty", label: "What’s new?" },
+  { id: "assumptions", label: "Prerequisites / constraints" },
+  { id: "reproduce", label: "Operational takeaway" },
+];
+
+const MIN_GROUNDING_CHARS = 100;
+
+export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "paper" }: Props) {
   const deepReadRef = useRef<HTMLDivElement | null>(null);
   const nextStepsRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<HTMLDivElement | null>(null);
@@ -86,14 +97,30 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
 
-  const baseParams = useCallback(
-    () => ({
+  const [excerptPlain, setExcerptPlain] = useState("");
+  const [excerptLoading, setExcerptLoading] = useState(false);
+  const [excerptError, setExcerptError] = useState<string | null>(null);
+
+  const effectiveAbstract =
+    variant === "paper"
+      ? abstractPlain
+      : abstractPlain.trim().length >= MIN_GROUNDING_CHARS
+        ? abstractPlain
+        : excerptPlain;
+
+  const PRESETS = variant === "blog" ? PRESETS_BLOG : PRESETS_PAPER;
+
+  const baseParams = useCallback(() => {
+    const b = {
       title: item.title,
-      abstractPlain,
+      abstractPlain: effectiveAbstract,
       ...(summary?.trim() ? { summary: summary.trim() } : {}),
-    }),
-    [item.title, abstractPlain, summary]
-  );
+    };
+    if (variant === "blog") {
+      return { ...b, contentMode: "blog" as const, articleUrl: item.link };
+    }
+    return b;
+  }, [item.title, item.link, effectiveAbstract, summary, variant]);
 
   useEffect(() => {
     setDeepReadMd(null);
@@ -131,6 +158,55 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
       setChatMessages([]);
     }
   }, [item.id]);
+
+  useEffect(() => {
+    if (variant !== "blog") {
+      setExcerptPlain("");
+      setExcerptLoading(false);
+      setExcerptError(null);
+      return;
+    }
+    let cancelled = false;
+    const fromFeed = abstractPlain.trim().length >= MIN_GROUNDING_CHARS;
+    if (fromFeed) {
+      setExcerptPlain("");
+      setExcerptLoading(false);
+      setExcerptError(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    const cached = loadPaperDiveEntry(item.id);
+    const cachedEx = cached?.articleExcerptPlain?.trim() ?? "";
+    if (cachedEx) {
+      setExcerptPlain(cachedEx);
+      setExcerptLoading(false);
+      setExcerptError(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    setExcerptLoading(true);
+    setExcerptError(null);
+    fetchArticleExcerpt(item.link)
+      .then((text) => {
+        if (cancelled) return;
+        setExcerptPlain(text);
+        setExcerptLoading(false);
+        mergePaperDiveCache(item.id, {
+          articleExcerptPlain: text,
+          articleExcerptCachedAt: new Date().toISOString(),
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setExcerptError(err instanceof Error ? err.message : "Could not load article text");
+        setExcerptLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [variant, item.id, item.link, abstractPlain]);
 
   const deepHtml = deepReadMd ? renderMarkdownToHtml(deepReadMd) : "";
   const nextHtml = nextStepsMd ? renderMarkdownToHtml(nextStepsMd) : "";
@@ -193,7 +269,10 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
   const runDeepRead = () => {
     setDeepError(null);
     setDeepLoading(true);
-    fetchPaperDeepRead({ ...baseParams(), link: item.link })
+    fetchPaperDeepRead({
+      ...baseParams(),
+      ...(variant === "paper" ? { link: item.link } : {}),
+    })
       .then((res) => {
         setDeepReadMd(res.deepReadMarkdown);
         setNextStepsMd(res.nextStepsMarkdown);
@@ -237,12 +316,16 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
     const sel = window.getSelection();
     const text = sel?.toString().trim() ?? "";
     if (text.length < 2 || text.length > 120) {
-      setTermError("Select 2–120 characters in the article text, then try again.");
+      setTermError(
+        variant === "blog"
+          ? "Select 2–120 characters in the preview or summary above, then try again."
+          : "Select 2–120 characters in the article text, then try again."
+      );
       return;
     }
     setTermError(null);
     setTermLoading(true);
-    const context = abstractPlain.slice(0, 2000);
+    const context = effectiveAbstract.slice(0, 2000);
     fetchPaperAssistTerm({
       ...baseParams(),
       term: text,
@@ -291,11 +374,31 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
     setChatError(null);
   };
 
-  if (!abstractPlain.trim()) {
+  if (variant === "paper" && !abstractPlain.trim()) {
     return (
       <section className="reader-paper-dive" aria-label="Deep dive">
         <h2 className="reader-paper-dive-title">Deep dive</h2>
         <p className="reader-paper-dive-empty">No abstract text is available for this item.</p>
+      </section>
+    );
+  }
+
+  if (variant === "blog" && excerptLoading && !effectiveAbstract.trim()) {
+    return (
+      <section className="reader-paper-dive" aria-label="Deep dive">
+        <h2 className="reader-paper-dive-title">Deep dive</h2>
+        <p className="reader-paper-dive-hint">Loading article text for AI tools…</p>
+      </section>
+    );
+  }
+
+  if (variant === "blog" && excerptError && !effectiveAbstract.trim()) {
+    return (
+      <section className="reader-paper-dive" aria-label="Deep dive">
+        <h2 className="reader-paper-dive-title">Deep dive</h2>
+        <p className="reader-summarize-error" role="alert">
+          {excerptError}
+        </p>
       </section>
     );
   }
@@ -377,7 +480,11 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
 
       <div className="reader-paper-dive-block">
         <h3 className="reader-paper-dive-subtitle">Term in context</h3>
-        <p className="reader-paper-dive-hint">Select a phrase in the article above, then tap the button.</p>
+        <p className="reader-paper-dive-hint">
+          {variant === "blog"
+            ? "Select a phrase in the preview or summary above, then tap the button."
+            : "Select a phrase in the article above, then tap the button."}
+        </p>
         <button
           type="button"
           className="reader-summarize-btn"
@@ -406,7 +513,9 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary }: Props) {
 
       <div className="reader-paper-dive-block reader-paper-dive-chat-block">
         <div className="reader-paper-dive-chat-head">
-          <h3 className="reader-paper-dive-subtitle">Ask about this paper</h3>
+          <h3 className="reader-paper-dive-subtitle">
+            {variant === "blog" ? "Ask about this article" : "Ask about this paper"}
+          </h3>
           <button type="button" className="reader-paper-dive-clear-chat" onClick={clearChat}>
             Clear chat
           </button>

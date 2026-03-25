@@ -143,6 +143,13 @@
   margin: 0;
 }
 
+.reader-blog-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .reader-link-button {
   color: var(--accent);
   text-decoration: underline;

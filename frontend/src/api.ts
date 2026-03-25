@@ -195,13 +195,37 @@ export type PaperDeepReadResponse = {
   model?: string;
 };
 
+export type DeepDiveContentMode = "paper" | "blog";
+
+/** Plain article text for blog deep-dive grounding (allowlisted hosts on server). */
+export async function fetchArticleExcerpt(articleUrl: string): Promise<string> {
+  const endpoint = `${getApiBase()}/api/article-text?url=${encodeURIComponent(articleUrl)}`;
+  const res = await fetch(endpoint);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      (body as { details?: string })?.details ??
+        (body as { error?: string })?.error ??
+        `HTTP ${res.status}`
+    );
+  }
+  const data = (await res.json()) as { text?: string };
+  if (typeof data.text !== "string" || !data.text.trim()) {
+    throw new Error("Invalid article-text response");
+  }
+  return data.text;
+}
+
 export async function fetchPaperDeepRead(params: {
   title: string;
   abstractPlain: string;
   summary?: string;
   link?: string;
+  contentMode?: DeepDiveContentMode;
+  articleUrl?: string;
 }): Promise<PaperDeepReadResponse> {
   const endpoint = `${getApiBase()}/api/ai/paper-deep-read`;
+  const isBlog = params.contentMode === "blog";
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -209,7 +233,9 @@ export async function fetchPaperDeepRead(params: {
       title: params.title,
       abstractPlain: params.abstractPlain,
       ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
-      ...(params.link?.trim() ? { link: params.link.trim() } : {}),
+      ...(isBlog
+        ? { contentMode: "blog", articleUrl: params.articleUrl?.trim() || params.link?.trim() || "" }
+        : { ...(params.link?.trim() ? { link: params.link.trim() } : {}) }),
     }),
   });
   if (!res.ok) {
@@ -237,8 +263,11 @@ export async function fetchPaperAssistPreset(params: {
   abstractPlain: string;
   summary?: string;
   preset: PaperAssistPreset;
+  contentMode?: DeepDiveContentMode;
+  articleUrl?: string;
 }): Promise<PaperAssistResponse> {
   const endpoint = `${getApiBase()}/api/ai/paper-assist`;
+  const isBlog = params.contentMode === "blog";
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -248,6 +277,7 @@ export async function fetchPaperAssistPreset(params: {
       abstractPlain: params.abstractPlain,
       preset: params.preset,
       ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
+      ...(isBlog ? { contentMode: "blog", articleUrl: params.articleUrl ?? "" } : {}),
     }),
   });
   if (!res.ok) {
@@ -267,8 +297,11 @@ export async function fetchPaperAssistTerm(params: {
   summary?: string;
   term: string;
   context: string;
+  contentMode?: DeepDiveContentMode;
+  articleUrl?: string;
 }): Promise<PaperAssistResponse> {
   const endpoint = `${getApiBase()}/api/ai/paper-assist`;
+  const isBlog = params.contentMode === "blog";
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -279,6 +312,7 @@ export async function fetchPaperAssistTerm(params: {
       term: params.term,
       context: params.context,
       ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
+      ...(isBlog ? { contentMode: "blog", articleUrl: params.articleUrl ?? "" } : {}),
     }),
   });
   if (!res.ok) {
@@ -297,8 +331,11 @@ export async function fetchPaperAssistChat(params: {
   abstractPlain: string;
   summary?: string;
   messages: PaperAssistChatMessage[];
+  contentMode?: DeepDiveContentMode;
+  articleUrl?: string;
 }): Promise<PaperAssistResponse> {
   const endpoint = `${getApiBase()}/api/ai/paper-assist`;
+  const isBlog = params.contentMode === "blog";
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -308,6 +345,7 @@ export async function fetchPaperAssistChat(params: {
       abstractPlain: params.abstractPlain,
       messages: params.messages,
       ...(params.summary?.trim() ? { summary: params.summary.trim() } : {}),
+      ...(isBlog ? { contentMode: "blog", articleUrl: params.articleUrl ?? "" } : {}),
     }),
   });
   if (!res.ok) {

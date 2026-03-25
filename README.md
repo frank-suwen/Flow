@@ -9,7 +9,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 - **Frontend**: SPA built with Vite + React + TypeScript. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
 - **Backend**: Multiple Vercel serverless functions under `/api/*`:
   - `GET /api/fetch` for source ingestion/normalization
-  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`, `POST /api/ai/paper-deep-read`, `POST /api/ai/paper-assist`
+  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`, `POST /api/ai/paper-deep-read`, `POST /api/ai/paper-assist`, `GET|POST /api/article-text` (allowlisted article HTML → plain text for blog deep dive)
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
 - **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
 - **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources.
@@ -21,7 +21,8 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - AI summary for regular items.
   - Daily question reader supports `Show reference answer` and `Generate better answer`.
   - Improved answers are generated as Markdown, sanitized, and cached locally (12h TTL, max 50 entries).
-  - **Paper deep dive** (reader): for **Daily HF Paper** items or any feed item whose link is an **arXiv abstract** (`arxiv.org/abs/...`), the reader shows **Deep dive** — structured analysis + next steps (`paper-deep-read`), preset quick questions, term-from-selection, and grounded follow-up chat (`paper-assist`). Uses title + abstract from the item (and optional AI summary if present). Responses are Markdown + KaTeX; state is cached under `rss_paper_dive_cache_v1` (7-day TTL, max 40 item entries).
+  - **Paper deep dive** (reader): for **Daily HF Paper** items or any feed item whose link is an **arXiv abstract** (`arxiv.org/abs/...`), the reader shows **Deep dive** (`contentMode: paper`) — structured analysis + next steps (`paper-deep-read`), presets, term-in-context, and chat (`paper-assist`). Uses title + feed abstract (and optional AI summary).
+  - **Blog deep dive** (reader): for **Netflix Tech Blog** (`netflix-tech-blog` source) or links on **netflixtechblog.com** / **medium.com**, the reader can **Summarize** even when the RSS item has no body (article loaded by URL on the server). **Deep dive** uses `contentMode: blog` with article excerpts from `/api/article-text` (cached in `rss_paper_dive_cache_v1` as `articleExcerptPlain` when fetched). Paper mode takes precedence when an item is also arXiv-eligible. Markdown + KaTeX; same cache key as paper dive.
   - External-link return scroll restoration is handled explicitly in reader view.
 - **Comments behavior**:
   - Reddit comments: JSON-first with RSS fallback.
@@ -44,7 +45,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Sources, hidden items, merged feed cache, read stats.
   - Daily macro wrap cache, daily question cache/history, and daily HF paper cache (slot + ISO week + stable paper id).
   - Improved-answer cache with TTL + entry cap.
-  - Paper deep-dive cache (`rss_paper_dive_cache_v1`): per-item deep read, preset answers, and chat transcript.
+  - Paper/blog deep-dive cache (`rss_paper_dive_cache_v1`): per-item deep read, preset answers, chat transcript, optional blog **article excerpt** cache.
 
 ---
 
@@ -54,6 +55,9 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 /
 ├── api/
 │   ├── fetch.ts                  # GET /api/fetch?url=... — fetch and normalize source items
+│   ├── article-text.ts           # GET|POST /api/article-text — plain article text (allowlisted hosts)
+│   ├── lib/
+│   │   └── articlePlainText.ts   # Shared fetch + HTML strip (summarize, blog dive, article-text)
 │   ├── comments.ts               # GET /api/comments?url=... — Reddit comments (JSON first, RSS fallback)
 │   ├── comments/
 │   │   └── hn.ts                 # GET /api/comments/hn?id=... — HN comments
@@ -74,8 +78,8 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 │   ├── src/
 │   │   ├── App.tsx               # App orchestration, source refresh pipeline, view switching
 │   │   ├── ReaderView.tsx        # In-app reader, AI actions, comments, refresh UX
-│   │   ├── PaperDeepDivePanel.tsx # Paper deep dive (HF daily + arXiv links)
-│   │   ├── paperUtils.ts         # Eligibility + abstract extraction for deep dive
+│   │   ├── PaperDeepDivePanel.tsx # Deep dive: paper (HF + arXiv) or blog (Netflix / Medium)
+│   │   ├── paperUtils.ts         # isPaperDeepDiveEligible, isBlogDeepDiveEligible, abstract extraction
 │   │   ├── FeedList.tsx          # Merged feed list; hide/open/share
 │   │   ├── Header.tsx
 │   │   ├── BottomNav.tsx
@@ -208,6 +212,8 @@ No other environment variables are required for the current implementation.
 
 - **Feed ingestion**
   - `GET /api/fetch?url=<encoded_url>`
+- **Article text (blog deep dive / grounding)**
+  - `GET /api/article-text?url=<encoded_https_url>` or `POST /api/article-text` with body `{ url }`. Returns `{ text }` for **netflixtechblog.com** and **medium.com** hosts only (**403** otherwise). Uses browser-like `User-Agent` when fetching HTML.
 - **AI features**
   - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" }`; `scope: "comment"` summarizes a single comment (no URL fetch). In-reader **Summarize comment** on long Reddit/HN comments.
   - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear “output limit” message instead of a half sentence.
@@ -215,11 +221,11 @@ No other environment variables are required for the current implementation.
   - `POST /api/ai/daily-question`
   - `POST /api/ai/hf-daily-paper` — `{ slotKey?, weekKey, readPaperIds?, excludePaperIds? }`. `weekKey` is ISO `YYYY-Www` (same as client `getIsoWeekKey()`). Fetches `https://huggingface.co/papers/week/{weekKey}`, parses paper ids in **first-seen URL order**, picks the first id not in `readPaperIds` ∪ `excludePaperIds`. Returns `{ title, arxivId, arxivAbsUrl, abstractPlain, generatedAt }` or **503** if no eligible paper. Client uses stable feed item ids `hf-paper-{arxivId}` and caches per `slotKey` + `weekKey`.
   - `POST /api/ai/improve-answer` — `{ question, referenceAnswer, category? }`. Default prompt targets system-style answers; **`category: "Probability"`** uses a probability/statistics prompt and asks for LaTeX math (`$...$`, `$$...$$`). The reader passes category from the daily question card and renders math with KaTeX after Markdown.
-  - `POST /api/ai/paper-deep-read` — `{ title?, abstractPlain, summary?, link? }`. Returns `{ deepReadMarkdown, nextStepsMarkdown, model? }` (Gemini JSON). High `maxOutputTokens`; grounded in provided text only; next steps avoid invented paper citations.
-  - `POST /api/ai/paper-assist` — discriminated by **`action`**:
-    - **`preset`** — `{ action: "preset", preset: "novelty" | "assumptions" | "reproduce", title?, abstractPlain, summary? }` → `{ answer, model? }`.
-    - **`term`** — `{ action: "term", term, context, title?, abstractPlain, summary? }` → `{ answer, model? }`.
-    - **`chat`** — `{ action: "chat", messages: { role, content }[], title?, abstractPlain, summary? }` → `{ answer, model? }`.
+  - `POST /api/ai/paper-deep-read` — **Paper (default):** `{ title?, abstractPlain, summary?, link? }`. **Blog:** `{ contentMode: "blog", articleUrl, abstractPlain?, title?, summary? }` — `abstractPlain` may be a client-cached excerpt (≥100 chars); otherwise the server fetches HTML from `articleUrl` (allowlisted hosts). Returns `{ deepReadMarkdown, nextStepsMarkdown, model? }`. Blog prompts use engineering-post sections; both modes avoid invented citations in next steps.
+  - `POST /api/ai/paper-assist` — discriminated by **`action`**; add **`contentMode?: "blog"`** and **`articleUrl`** (required for blog) with the same **abstract / excerpt** rules as `paper-deep-read`:
+    - **`preset`** — `{ action: "preset", preset: "novelty" | "assumptions" | "reproduce", title?, abstractPlain, summary?, contentMode?, articleUrl? }` → `{ answer, model? }`.
+    - **`term`** — `{ action: "term", term, context, title?, abstractPlain, summary?, contentMode?, articleUrl? }` → `{ answer, model? }`.
+    - **`chat`** — `{ action: "chat", messages: { role, content }[], title?, abstractPlain, summary?, contentMode?, articleUrl? }` → `{ answer, model? }`.
 - **Comments**
   - `GET /api/comments?url=<reddit_post_url>`
   - `GET /api/comments/hn?id=<hn_item_id>`
@@ -238,4 +244,4 @@ No other environment variables are required for the current implementation.
 - `rss_daily_question_history_v1`: question show history.
 - `rss_hf_paper_cache_v1`: cached Daily HF Paper (slot key, ISO week, day key, paper id, item). Legacy `rss_dair_paper_cache_v1` is ignored unless migrated.
 - `rss_improved_answer_cache_v1`: improved-answer cache (12h TTL, max 50 entries).
-- `rss_paper_dive_cache_v1`: paper deep-dive cache (7-day TTL, max 40 entries): deep read + next steps, per-preset answers, chat messages (trimmed server-side in storage helpers).
+- `rss_paper_dive_cache_v1`: paper/blog deep-dive cache (7-day TTL, max 40 entries): deep read + next steps, preset answers, chat messages, optional `articleExcerptPlain` for blog items.

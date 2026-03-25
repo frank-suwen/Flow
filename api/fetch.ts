@@ -27,6 +27,26 @@ type FetchResponse = {
   items: FeedItem[];
 };
 
+/**
+ * rss-parser puts RSS 2.0 &lt;content:encoded&gt; on item["content:encoded"].
+ * item.content is only set from &lt;description&gt; (see parseItemRss), so Medium/Netflix
+ * feeds often have full HTML in content:encoded while content is empty — we must use both.
+ */
+function rssItemDescription(item: {
+  content?: string;
+  contentSnippet?: string;
+  "content:encoded"?: string;
+  "content:encodedSnippet"?: string;
+}): string | undefined {
+  const full =
+    (item["content:encoded"] && String(item["content:encoded"]).trim()) ||
+    (item.content && String(item.content).trim()) ||
+    (item.contentSnippet && String(item.contentSnippet).trim()) ||
+    (item["content:encodedSnippet"] && String(item["content:encodedSnippet"]).trim()) ||
+    "";
+  return full || undefined;
+}
+
 function stableId(sourceUrl: string, link: string, guid?: string | null): string {
   if (guid && guid.trim()) return guid.trim();
   const input = `${sourceUrl}|${link}`;
@@ -198,10 +218,7 @@ async function fetchRssOrAtom(sourceUrl: string): Promise<FetchResponse> {
     const link = item.link ?? item.enclosure?.url ?? fetchUrl;
     const publishedAt = toISO8601(item.pubDate ?? item.isoDate);
     const id = stableId(fetchUrl, link, item.guid ?? item.id);
-    const description =
-      (item.content && String(item.content).trim()) ||
-      (item.contentSnippet && String(item.contentSnippet).trim()) ||
-      undefined;
+    const description = rssItemDescription(item);
     const commentCount = (item as { comments?: number }).comments != null ? Number((item as { comments?: number }).comments) : undefined;
     return {
       id,
@@ -1170,7 +1187,7 @@ function parseCommentCountFromItem(item: ItemWithComments & { content?: string; 
     if (Number.isInteger(n) && n >= 0) return n;
   }
   // 2) Parse from HTML content (Reddit RSS includes "[42 comments]")
-  const content = (item.content ?? item.contentSnippet ?? "") as string;
+  const content = (rssItemDescription(item) ?? "") as string;
   // Try specific [N comments] pattern first
   const bracketMatch = content.match(/\[(\d+)\s*comments?\]/i);
   if (bracketMatch) {
@@ -1197,10 +1214,7 @@ async function fetchRedditRss(sourceUrl: string): Promise<FetchResponse> {
     const link = item.link ?? item.enclosure?.url ?? sourceUrl;
     const publishedAt = toISO8601(item.pubDate ?? item.isoDate);
     const id = stableId(sourceUrl, link, item.guid ?? item.id);
-    const rawDescription =
-      (item.content && String(item.content).trim()) ||
-      (item.contentSnippet && String(item.contentSnippet).trim()) ||
-      undefined;
+    const rawDescription = rssItemDescription(item);
     const description = normalizeRedditRssDescription(rawDescription);
     const commentCount = parseCommentCountFromItem(item);
     return {

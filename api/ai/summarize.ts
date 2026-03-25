@@ -6,24 +6,9 @@
 // Returns: { summary: string }
 
 import { GEMINI_BASE, GEMINI_MODELS } from "./models";
-const FETCH_TIMEOUT_MS = 12_000;
-const MAX_ARTICLE_CHARS = 30_000;
-declare const process: { env: Record<string, string | undefined> };
+import { fetchArticlePlainText, stripHtmlForArticle } from "../lib/articlePlainText";
 
-/** Strip HTML to plain text for the prompt. */
-function stripHtml(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/p>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .trim();
-}
+declare const process: { env: Record<string, string | undefined> };
 
 /** True if content looks like feed metadata (e.g. "Article URL: ... Comments URL: ... Points: 61") rather than article body. */
 function looksLikeMetadata(content: string): boolean {
@@ -34,55 +19,6 @@ function looksLikeMetadata(content: string): boolean {
     /Comments\s+URL\s*:/i.test(t) ||
     (/Points\s*:\s*\d+/i.test(t) && /Comments\s*:\s*\d+/i.test(t))
   );
-}
-
-const MIN_EXTRACT_CHARS = 80;
-
-/** Fetch URL and extract main text from HTML (no external deps). */
-async function fetchArticleText(articleUrl: string): Promise<string> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  const res = await fetch(articleUrl, {
-    signal: controller.signal,
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (compatible; FlowRSSReader/1.0; +https://github.com/flow-rss)",
-      Accept: "text/html",
-    },
-    redirect: "follow",
-  });
-  clearTimeout(timeoutId);
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) {
-      throw new Error("This article may require a subscription or login and couldn't be accessed.");
-    }
-    if (res.status === 404) throw new Error("Article not found.");
-    throw new Error(`HTTP ${res.status}`);
-  }
-  const html = await res.text();
-
-  const noScriptStyle = html
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "");
-
-  // Prefer <article> or <main>
-  let chunk = noScriptStyle;
-  const articleMatch = noScriptStyle.match(/<article[\s>][\s\S]*?<\/article>/i);
-  if (articleMatch) chunk = articleMatch[0];
-  else {
-    const mainMatch = noScriptStyle.match(/<main[\s>][\s\S]*?<\/main>/i);
-    if (mainMatch) chunk = mainMatch[0];
-  }
-  let text = stripHtml(chunk).slice(0, MAX_ARTICLE_CHARS);
-
-  // If semantic regions yielded too little (e.g. JS-rendered or no article/main), use full body
-  if (text.length < MIN_EXTRACT_CHARS) {
-    text = stripHtml(noScriptStyle).slice(0, MAX_ARTICLE_CHARS);
-  }
-  if (text.length < MIN_EXTRACT_CHARS) {
-    throw new Error("Could not extract enough text from article");
-  }
-  return text;
 }
 
 function looksLikeQuotaError(status: number, details: string): boolean {
@@ -156,9 +92,9 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     // When feed only has metadata (e.g. HN "Article URL: ..."), fetch the article and summarize it.
-    if (!isCommentScope && articleUrl && (!rawContent.trim() || looksLikeMetadata(stripHtml(rawContent).trim()))) {
+    if (!isCommentScope && articleUrl && (!rawContent.trim() || looksLikeMetadata(stripHtmlForArticle(rawContent).trim()))) {
       try {
-        rawContent = await fetchArticleText(articleUrl);
+        rawContent = await fetchArticlePlainText(articleUrl);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Could not fetch article";
         return new Response(
@@ -168,7 +104,7 @@ export async function POST(request: Request): Promise<Response> {
       }
     }
 
-    const content = stripHtml(rawContent).trim();
+    const content = stripHtmlForArticle(rawContent).trim();
 
     if (!content && !title) {
       return new Response(

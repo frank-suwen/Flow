@@ -1,8 +1,9 @@
 // FILE: api/ai/paper-deep-read.ts
 // POST /api/ai/paper-deep-read
-// Body: { title?, abstractPlain: string, summary?: string, link?: string }
+// Body: { title?, abstractPlain?: string, summary?, link?, contentMode?: "paper"|"blog", articleUrl?: string }
 // Returns: { deepReadMarkdown, nextStepsMarkdown, model }
 
+import { fetchArticlePlainText, isBlogArticleUrlAllowed } from "../lib/articlePlainText";
 import { GEMINI_BASE, GEMINI_MODELS } from "./models";
 
 declare const process: { env: Record<string, string | undefined> };
@@ -10,6 +11,7 @@ const MAX_ATTEMPTS_PER_MODEL = 2;
 const MAX_OUTPUT_TOKENS_BY_ATTEMPT: [number, number] = [8192, 12_288];
 const MAX_ABSTRACT_CHARS = 12_000;
 const MAX_SUMMARY_CHARS = 8000;
+const MIN_CLIENT_GROUNDING_CHARS = 100;
 
 function looksLikeQuotaError(status: number, details: string): boolean {
   if (status === 429) return true;
@@ -100,6 +102,39 @@ function buildPrompt(title: string, abstractPlain: string, summary: string): str
     .join("\n");
 }
 
+function buildBlogPrompt(title: string, articlePlain: string, summary: string): string {
+  return [
+    "You are helping a reader understand a technical engineering blog post using ONLY the article excerpt below (and optional summary).",
+    "Do not invent quotes, benchmarks, or names not supported by the excerpt.",
+    "If something is not in the excerpt, say it is unclear from the available text.",
+    "",
+    "Output ONLY valid JSON (no markdown fences outside the JSON). Shape:",
+    '{ "deepRead": "<string>", "nextSteps": "<string>" }',
+    "",
+    "Both values MUST be GitHub-flavored Markdown strings.",
+    "",
+    "deepRead must use EXACTLY these section headings in order (### level):",
+    "### Context and problem",
+    "### Technical approach",
+    "### Key outcomes and takeaways",
+    "### Tradeoffs and limitations",
+    "### Who should read this",
+    "Optional short ### Notation (only if the excerpt uses symbols or acronyms worth defining).",
+    "",
+    "nextSteps must use EXACTLY:",
+    "### Prerequisites to understand this post",
+    "### Suggested order to learn more",
+    "### Keywords and search terms",
+    "Do NOT name specific external articles or papers unless they appear in the excerpt or title. Prefer generic guidance (e.g. 'official docs for framework X') not invented URLs or titles.",
+    "",
+    title ? `Title: ${title}` : "",
+    `Article excerpt:\n${articlePlain}`,
+    summary ? `\nOptional prior summary (may help consistency):\n${summary}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -110,7 +145,14 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    let body: { title?: string; abstractPlain?: string; summary?: string; link?: string };
+    let body: {
+      title?: string;
+      abstractPlain?: string;
+      summary?: string;
+      link?: string;
+      contentMode?: string;
+      articleUrl?: string;
+    };
     try {
       body = (await request.json()) as typeof body;
     } catch {
@@ -125,15 +167,58 @@ export async function POST(request: Request): Promise<Response> {
       typeof body.abstractPlain === "string" ? body.abstractPlain.trim().slice(0, MAX_ABSTRACT_CHARS) : "";
     const summary =
       typeof body.summary === "string" ? body.summary.trim().slice(0, MAX_SUMMARY_CHARS) : "";
-
-    if (!abstractPlain) {
-      return new Response(JSON.stringify({ error: "Missing abstractPlain" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+    const contentMode = body.contentMode === "blog" ? "blog" : "paper";
+    let articleUrl = typeof body.articleUrl === "string" ? body.articleUrl.trim() : "";
+    try {
+      if (articleUrl) {
+        const u = new URL(articleUrl);
+        if (u.protocol !== "http:" && u.protocol !== "https:") articleUrl = "";
+      }
+    } catch {
+      articleUrl = "";
     }
 
-    const prompt = buildPrompt(title, abstractPlain, summary);
+    let groundingPlain = "";
+    if (contentMode === "blog") {
+      if (!articleUrl) {
+        return new Response(JSON.stringify({ error: "blog mode requires articleUrl" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (!isBlogArticleUrlAllowed(articleUrl)) {
+        return new Response(JSON.stringify({ error: "articleUrl host not allowed" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (abstractPlain.length >= MIN_CLIENT_GROUNDING_CHARS) {
+        groundingPlain = abstractPlain;
+      } else {
+        try {
+          groundingPlain = (await fetchArticlePlainText(articleUrl)).slice(0, MAX_ABSTRACT_CHARS);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Could not fetch article";
+          return new Response(JSON.stringify({ error: msg, details: msg }), {
+            status: 502,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+    } else {
+      groundingPlain = abstractPlain;
+      if (!groundingPlain) {
+        return new Response(JSON.stringify({ error: "Missing abstractPlain" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    const prompt =
+      contentMode === "blog"
+        ? buildBlogPrompt(title, groundingPlain, summary)
+        : buildPrompt(title, groundingPlain, summary);
     const errors: string[] = [];
 
     outer: for (const model of GEMINI_MODELS) {
