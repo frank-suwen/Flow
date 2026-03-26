@@ -103,9 +103,64 @@
 }
 
 .reader-content img {
+  display: block;
   max-width: 100%;
   height: auto;
+  margin: 0.35rem auto;
   vertical-align: middle;
+}
+
+.reader-content figure {
+  display: block;
+  margin: 1.15rem 0;
+  padding: 0;
+  max-width: 100%;
+}
+
+.reader-content figure a {
+  display: block;
+  max-width: 100%;
+}
+
+.reader-content figure > img:first-child:last-child,
+.reader-content figure > a:only-child > img {
+  margin-bottom: 0;
+}
+
+.reader-content figcaption {
+  display: block;
+  margin: 0.55rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: center;
+}
+
+.reader-content figcaption h4,
+.reader-content figcaption h5,
+.reader-content figcaption h6 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: 1.4;
+  color: inherit;
+}
+
+.reader-content h4,
+.reader-content h5,
+.reader-content h6 {
+  margin: 1rem 0 0.5rem;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.reader-content h5 {
+  font-size: 1rem;
+}
+
+.reader-content h6 {
+  font-size: 0.98rem;
 }
 
 .reader-content pre,

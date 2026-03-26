@@ -40,6 +40,36 @@ function looksLikeHtml(s: string): boolean {
   return /<[a-z][\s\S]*>/i.test(s);
 }
 
+/** DOMPurify allowlist for RSS/article HTML (Medium/Netflix use figure, figcaption, h4). */
+const readerArticleSanitizeConfig = {
+  ALLOWED_TAGS: [
+    "p",
+    "br",
+    "a",
+    "ul",
+    "ol",
+    "li",
+    "strong",
+    "em",
+    "b",
+    "i",
+    "blockquote",
+    "code",
+    "pre",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "img",
+    "hr",
+    "figure",
+    "figcaption",
+  ],
+  ALLOWED_ATTR: ["href", "src", "alt"],
+};
+
 /** Reddit escapes hyphens as \\- in markdown; show as plain -. */
 function unescapeRedditHyphens(s: string): string {
   return s.replace(/\\-/g, "-");
@@ -351,19 +381,13 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
   const paperDeepDiveEligible = !isDailyQuestion && isPaperDeepDiveEligible(item) && hasContent;
 
   const sanitized = hasContent && isHtml
-    ? DOMPurify.sanitize(visibleRawDescription, {
-        ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img", "hr"],
-        ALLOWED_ATTR: ["href", "src", "alt"],
-      })
+    ? DOMPurify.sanitize(visibleRawDescription, readerArticleSanitizeConfig)
     : hasContent
       ? visibleRawDescription.replace(/\n/g, "<br>")
       : "";
 
   const fullSanitized = hasContent && isHtml
-    ? DOMPurify.sanitize(revealedRawDescription, {
-        ALLOWED_TAGS: ["p", "br", "a", "ul", "ol", "li", "strong", "em", "b", "i", "blockquote", "code", "pre", "h1", "h2", "h3", "img", "hr"],
-        ALLOWED_ATTR: ["href", "src", "alt"],
-      })
+    ? DOMPurify.sanitize(revealedRawDescription, readerArticleSanitizeConfig)
     : sanitized;
   const improvedAnswerHtml =
     improvedAnswer && improvedAnswerVisible && !improvedLoading
