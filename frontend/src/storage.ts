@@ -30,6 +30,17 @@ export const HF_DAILY_PAPER_SOURCE_ID = "hf-daily-paper";
 /** Default Netflix Tech Blog RSS source (Medium). */
 export const NETFLIX_TECH_BLOG_SOURCE_ID = "netflix-tech-blog";
 
+/**
+ * Engineering-blog RSS sources that share a single reserved slot in the main feed.
+ * Add new ids here when subscribing (e.g. OpenAI, Uber engineering blogs).
+ */
+export const BLOG_SOURCE_IDS: ReadonlySet<string> = new Set<string>([
+  NETFLIX_TECH_BLOG_SOURCE_ID,
+]);
+
+/** Max RSS items per blog source considered for the daily blog slot pick. */
+export const MAX_BLOG_CANDIDATES_PER_SOURCE = 5;
+
 export type RssSource = { id: string; name: string; url: string };
 
 /** Per feed item (card); keyed by stable item id (v1: not used for ranking yet). */
@@ -509,6 +520,12 @@ export function setApiBaseUrl(url: string | null): void {
   } catch {
     /* ignore */
   }
+}
+
+/** Item ids the user has opened (read stats); used to exclude blog slot candidates. TTL applies via cleanupSeenItems. */
+export function loadSeenItemIdsSnapshot(): Record<string, string> {
+  const store = loadReadStatsStore();
+  return store.seenItemIds && typeof store.seenItemIds === "object" ? { ...store.seenItemIds } : {};
 }
 
 export function recordItemRead(sourceId: string, itemId: string, atIso: string = new Date().toISOString()): boolean {

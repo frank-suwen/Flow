@@ -29,11 +29,13 @@ import {
   addHiddenId,
   loadFeedItemVoteMap,
   updateFeedItemVoteInMap,
+  loadSeenItemIdsSnapshot,
   type SourceReadStats,
   type RssSource,
   type FeedItemVoteRecord,
   HF_DAILY_PAPER_SOURCE_ID,
 } from "./storage";
+import { applySingleBlogSlot } from "./feedBlog";
 import { FeedList } from "./FeedList";
 import { ReaderView } from "./ReaderView";
 import { SourceManager } from "./SourceManager";
@@ -394,8 +396,11 @@ export default function App() {
       }
     }
     const merged = mergeAndSort(results, hiddenIds);
-    const topNewest = merged.slice(0, MAX_FEED_ITEMS);
-    const displayItems = sortFeedOldestFirst(topNewest);
+    const displayItems = applySingleBlogSlot({
+      mergedNewestFirst: merged,
+      seenItemIds: loadSeenItemIdsSnapshot(),
+      maxFeedItems: MAX_FEED_ITEMS,
+    });
     setItems(displayItems);
     saveCachedItems(displayItems);
     setPerSourceErrors(nextErrors);
