@@ -15,6 +15,7 @@ export type FeedItem = {
   link: string;
   publishedAt: string;
   description?: string;
+  readMinutes?: number;
   commentCount?: number;
   sourceDetail?: string;
 };

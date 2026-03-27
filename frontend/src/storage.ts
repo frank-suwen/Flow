@@ -120,6 +120,7 @@ export type CachedFeedItem = {
   sourceName: string;
   sourceId?: string;
   description?: string;
+  readMinutes?: number;
   commentCount?: number;
 };
 

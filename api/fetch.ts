@@ -18,6 +18,7 @@ type FeedItem = {
   link: string;
   publishedAt: string;
   description?: string;
+  readMinutes?: number;
   commentCount?: number;
   sourceDetail?: string;
 };
@@ -76,6 +77,28 @@ function stripHtml(html: string): string {
     .replace(/&#64;|&#x40;/gi, "@")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+const READ_MINUTES_WPM = 200;
+const READ_MINUTES_MIN_WORDS = 120;
+
+function isBlogLikeArticleLink(link: string): boolean {
+  try {
+    const u = new URL(link);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    return host === "netflixtechblog.com" || host === "medium.com" || host.endsWith(".medium.com");
+  } catch {
+    return false;
+  }
+}
+
+function estimateReadMinutesFromHtml(html: string | undefined): number | undefined {
+  if (!html) return undefined;
+  const plain = stripHtml(html);
+  if (!plain) return undefined;
+  const words = plain.split(/\s+/).filter(Boolean).length;
+  if (words < READ_MINUTES_MIN_WORDS) return undefined;
+  return Math.max(1, Math.ceil(words / READ_MINUTES_WPM));
 }
 
 function stripHtmlPreserveParagraphs(html: string): string {
@@ -219,6 +242,9 @@ async function fetchRssOrAtom(sourceUrl: string): Promise<FetchResponse> {
     const publishedAt = toISO8601(item.pubDate ?? item.isoDate);
     const id = stableId(fetchUrl, link, item.guid ?? item.id);
     const description = rssItemDescription(item);
+    const readMinutes = isBlogLikeArticleLink(link)
+      ? estimateReadMinutesFromHtml(description)
+      : undefined;
     const commentCount = (item as { comments?: number }).comments != null ? Number((item as { comments?: number }).comments) : undefined;
     return {
       id,
@@ -226,6 +252,7 @@ async function fetchRssOrAtom(sourceUrl: string): Promise<FetchResponse> {
       link,
       publishedAt,
       description,
+      readMinutes,
       commentCount: Number.isInteger(commentCount) && commentCount >= 0 ? commentCount : undefined,
     };
   });

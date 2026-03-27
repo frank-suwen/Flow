@@ -98,6 +98,12 @@ export function FeedList({
                 <div className="feed-card-top">
                   <span className="feed-card-tag">{item.sourceName}</span>
                   <span className="feed-card-dot" aria-hidden>·</span>
+                  {item.readMinutes != null && item.readMinutes > 0 && (
+                    <>
+                      <span className="feed-card-time">{item.readMinutes} min read</span>
+                      <span className="feed-card-dot" aria-hidden>·</span>
+                    </>
+                  )}
                   <time className="feed-card-time" dateTime={item.publishedAt} title={formatAbsolute(item.publishedAt)}>
                     {relativeTime(item.publishedAt)}
                   </time>
