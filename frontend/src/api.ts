@@ -194,6 +194,9 @@ export type PaperDeepReadResponse = {
   deepReadMarkdown: string;
   nextStepsMarkdown: string;
   model?: string;
+  groundingSource?: "paper_abstract" | "feed_excerpt" | "server_fetch";
+  groundingChars?: number;
+  evidenceNote?: string;
 };
 
 export type DeepDiveContentMode = "paper" | "blog";
@@ -257,6 +260,10 @@ export type PaperAssistChatMessage = { role: "user" | "assistant"; content: stri
 export type PaperAssistResponse = {
   answer: string;
   model?: string;
+  groundingSource?: "paper_abstract" | "feed_excerpt" | "server_fetch";
+  groundingChars?: number;
+  evidenceNote?: string;
+  usedMessages?: number;
 };
 
 export async function fetchPaperAssistPreset(params: {

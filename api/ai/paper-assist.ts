@@ -20,6 +20,9 @@ const MAX_CONTEXT_LEN = 2000;
 const MAX_CHAT_MESSAGES = 14;
 const MAX_MESSAGE_CHARS = 4000;
 const MIN_CLIENT_GROUNDING_CHARS = 100;
+const MIN_REQUIRED_GROUNDING_CHARS = 120;
+const MAX_CHAT_CONTEXT_TOKENS = 2400;
+type GroundingSource = "paper_abstract" | "feed_excerpt" | "server_fetch";
 
 type Preset = "novelty" | "assumptions" | "reproduce";
 
@@ -151,6 +154,44 @@ async function callGemini(
   return null;
 }
 
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+function trimMessagesToBudget(
+  rawMessages: unknown[],
+  maxMessages: number,
+  maxTokens: number
+): Array<{ role: "user" | "assistant"; content: string }> {
+  const normalized: Array<{ role: "user" | "assistant"; content: string }> = [];
+  for (const m of rawMessages) {
+    if (!m || typeof m !== "object") continue;
+    const role = (m as { role?: string }).role === "assistant" ? "assistant" : "user";
+    const content =
+      typeof (m as { content?: string }).content === "string"
+        ? (m as { content: string }).content.slice(0, MAX_MESSAGE_CHARS).trim()
+        : "";
+    if (!content) continue;
+    normalized.push({ role, content });
+  }
+  const newestFirst = normalized.slice(-maxMessages).reverse();
+  const keptNewestFirst: Array<{ role: "user" | "assistant"; content: string }> = [];
+  let used = 0;
+  for (const m of newestFirst) {
+    const t = estimateTokens(m.content);
+    if (keptNewestFirst.length > 0 && used + t > maxTokens) break;
+    if (keptNewestFirst.length === 0 && t > maxTokens) {
+      const maxChars = Math.max(120, Math.floor(maxTokens * 4));
+      keptNewestFirst.push({ role: m.role, content: m.content.slice(0, maxChars).trim() });
+      used = estimateTokens(keptNewestFirst[0].content);
+      break;
+    }
+    keptNewestFirst.push(m);
+    used += t;
+  }
+  return keptNewestFirst.reverse();
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -189,6 +230,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     let groundingPlain = "";
+    let groundingSource: GroundingSource = "paper_abstract";
     if (contentMode === "blog") {
       if (!articleUrl) {
         return new Response(JSON.stringify({ error: "blog mode requires articleUrl" }), {
@@ -204,9 +246,11 @@ export async function POST(request: Request): Promise<Response> {
       }
       if (abstractPlain.length >= MIN_CLIENT_GROUNDING_CHARS) {
         groundingPlain = abstractPlain;
+        groundingSource = "feed_excerpt";
       } else {
         try {
           groundingPlain = (await fetchArticlePlainText(articleUrl)).slice(0, MAX_ABSTRACT_CHARS);
+          groundingSource = "server_fetch";
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Could not fetch article";
           return new Response(JSON.stringify({ error: msg, details: msg }), {
@@ -223,7 +267,26 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
+      groundingSource = "paper_abstract";
     }
+
+    if (groundingPlain.trim().length < MIN_REQUIRED_GROUNDING_CHARS) {
+      const details =
+        contentMode === "blog"
+          ? "Not enough article text to answer reliably. Open the post or try a different item."
+          : "Abstract is too short to answer reliably.";
+      return new Response(JSON.stringify({ error: "Insufficient grounding text", details }), {
+        status: 422,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const evidenceNote =
+      contentMode === "blog"
+        ? groundingSource === "server_fetch"
+          ? "Evidence basis: answer is grounded in server-fetched article excerpt."
+          : "Evidence basis: answer is grounded in feed excerpt text."
+        : "Evidence basis: answer is grounded in the paper abstract.";
 
     const bodyLabel = contentMode === "blog" ? "Article excerpt" : "Abstract";
     const baseContext = [
@@ -270,7 +333,13 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
-      return new Response(JSON.stringify({ answer: result.text, model: result.model }), {
+      return new Response(JSON.stringify({
+        answer: result.text,
+        model: result.model,
+        groundingSource,
+        groundingChars: groundingPlain.length,
+        evidenceNote,
+      }), {
         status: 200,
         headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
       });
@@ -309,7 +378,13 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
-      return new Response(JSON.stringify({ answer: result.text, model: result.model }), {
+      return new Response(JSON.stringify({
+        answer: result.text,
+        model: result.model,
+        groundingSource,
+        groundingChars: groundingPlain.length,
+        evidenceNote,
+      }), {
         status: 200,
         headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
       });
@@ -323,7 +398,7 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
-      const sliced = rawMessages.slice(-MAX_CHAT_MESSAGES);
+      const sliced = trimMessagesToBudget(rawMessages, MAX_CHAT_MESSAGES, MAX_CHAT_CONTEXT_TOKENS);
       const lines: string[] =
         contentMode === "blog"
           ? [
@@ -345,14 +420,7 @@ export async function POST(request: Request): Promise<Response> {
               "Conversation:",
             ];
       for (const m of sliced) {
-        if (!m || typeof m !== "object") continue;
-        const role = (m as { role?: string }).role === "assistant" ? "assistant" : "user";
-        const content =
-          typeof (m as { content?: string }).content === "string"
-            ? (m as { content: string }).content.slice(0, MAX_MESSAGE_CHARS).trim()
-            : "";
-        if (!content) continue;
-        lines.push(`${role === "user" ? "User" : "Assistant"}: ${content}`);
+        lines.push(`${m.role === "user" ? "User" : "Assistant"}: ${m.content}`);
       }
       const prompt = lines.join("\n");
 
@@ -363,7 +431,14 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
-      return new Response(JSON.stringify({ answer: result.text, model: result.model }), {
+      return new Response(JSON.stringify({
+        answer: result.text,
+        model: result.model,
+        groundingSource,
+        groundingChars: groundingPlain.length,
+        evidenceNote,
+        usedMessages: sliced.length,
+      }), {
         status: 200,
         headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
       });

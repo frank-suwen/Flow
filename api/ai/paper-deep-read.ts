@@ -12,6 +12,8 @@ const MAX_OUTPUT_TOKENS_BY_ATTEMPT: [number, number] = [8192, 12_288];
 const MAX_ABSTRACT_CHARS = 12_000;
 const MAX_SUMMARY_CHARS = 8000;
 const MIN_CLIENT_GROUNDING_CHARS = 100;
+const MIN_REQUIRED_GROUNDING_CHARS = 120;
+type GroundingSource = "paper_abstract" | "feed_excerpt" | "server_fetch";
 
 function looksLikeQuotaError(status: number, details: string): boolean {
   if (status === 429) return true;
@@ -179,6 +181,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     let groundingPlain = "";
+    let groundingSource: GroundingSource = "paper_abstract";
     if (contentMode === "blog") {
       if (!articleUrl) {
         return new Response(JSON.stringify({ error: "blog mode requires articleUrl" }), {
@@ -194,9 +197,11 @@ export async function POST(request: Request): Promise<Response> {
       }
       if (abstractPlain.length >= MIN_CLIENT_GROUNDING_CHARS) {
         groundingPlain = abstractPlain;
+        groundingSource = "feed_excerpt";
       } else {
         try {
           groundingPlain = (await fetchArticlePlainText(articleUrl)).slice(0, MAX_ABSTRACT_CHARS);
+          groundingSource = "server_fetch";
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Could not fetch article";
           return new Response(JSON.stringify({ error: msg, details: msg }), {
@@ -213,6 +218,18 @@ export async function POST(request: Request): Promise<Response> {
           headers: { "Content-Type": "application/json" },
         });
       }
+      groundingSource = "paper_abstract";
+    }
+
+    if (groundingPlain.trim().length < MIN_REQUIRED_GROUNDING_CHARS) {
+      const details =
+        contentMode === "blog"
+          ? "Not enough article text to generate a reliable deep read. Open the post or try a different item."
+          : "Abstract is too short to generate a reliable deep read.";
+      return new Response(JSON.stringify({ error: "Insufficient grounding text", details }), {
+        status: 422,
+        headers: { "Content-Type": "application/json" },
+      });
     }
 
     const prompt =
@@ -257,11 +274,20 @@ export async function POST(request: Request): Promise<Response> {
 
         const parsed = parseDeepReadResponse(raw);
         if (parsed) {
+          const evidenceNote =
+            contentMode === "blog"
+              ? groundingSource === "server_fetch"
+                ? "Evidence basis: generated from server-fetched article excerpt."
+                : "Evidence basis: generated from feed excerpt text."
+              : "Evidence basis: generated from the paper abstract.";
           return new Response(
             JSON.stringify({
               deepReadMarkdown: parsed.deepRead,
               nextStepsMarkdown: parsed.nextSteps,
               model,
+              groundingSource,
+              groundingChars: groundingPlain.length,
+              evidenceNote,
             }),
             {
               status: 200,
