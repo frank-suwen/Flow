@@ -80,6 +80,7 @@ function buildImproveAnswerPrompt(question: string, referenceAnswer: string, cat
       "  - Inline: $...$ (e.g. $P(A\\mid B)$, $\\binom{n}{k}$).",
       "  - Display on its own line: $$ ... $$",
       "  - Use standard LaTeX commands (\\frac, \\cdot, \\sum, etc.).",
+      "  - IMPORTANT: do NOT escape dollar delimiters. Use $ and $$ directly (not \\$ or \\$\\$).",
       "- Keep language interview-friendly and clear.",
       "- Ensure the output is complete.",
       "",

@@ -154,7 +154,12 @@ function extractDailyQuestionFields(html: string): {
 }
 
 function renderMarkdownToHtml(markdown: string): string {
-  const parsed = marked.parse(markdown, { gfm: true, breaks: true });
+  const normalized = markdown
+    // Some LLM outputs escape math delimiters; unescape before markdown parse so KaTeX can detect.
+    .replace(/\\\$/g, "$")
+    // Normalize over-escaped LaTeX commands often emitted in markdown.
+    .replace(/\\\\([A-Za-z]+)/g, "\\$1");
+  const parsed = marked.parse(normalized, { gfm: true, breaks: true });
   const html = typeof parsed === "string" ? parsed : "";
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
