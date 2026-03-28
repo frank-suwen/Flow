@@ -3,7 +3,7 @@
 // Body: { dayKey?: string, weekdayName?: string }
 // Returns: { title: string, content: string, generatedAt: string, model: string }
 
-import { GEMINI_BASE, GEMINI_MODELS } from "./models";
+import { GEMINI_BASE, GEMINI_MODELS } from "../../lib/models";
 declare const process: { env: Record<string, string | undefined> };
 const MAX_MODEL_ATTEMPTS = 2;
 

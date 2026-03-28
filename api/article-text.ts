@@ -6,7 +6,7 @@ import {
   fetchArticlePlainText,
   isBlogArticleUrlAllowed,
   MAX_ARTICLE_PLAIN_CHARS,
-} from "./lib/articlePlainText";
+} from "../lib/articlePlainText";
 
 export async function GET(request: Request): Promise<Response> {
   try {

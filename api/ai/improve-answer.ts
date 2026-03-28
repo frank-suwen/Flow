@@ -3,7 +3,7 @@
 // Body: { question: string, referenceAnswer: string, category?: string }
 // Returns: { answer: string, model: string }
 
-import { GEMINI_BASE, GEMINI_MODELS } from "./models";
+import { GEMINI_BASE, GEMINI_MODELS } from "../../lib/models";
 declare const process: { env: Record<string, string | undefined> };
 const MAX_ATTEMPTS_PER_MODEL = 2;
 

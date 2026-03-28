@@ -3,7 +3,7 @@
 // Body: { title?: string, summary: string }
 // Returns: { explanation: string, model: string }
 
-import { GEMINI_BASE, GEMINI_MODELS } from "./models";
+import { GEMINI_BASE, GEMINI_MODELS } from "../../lib/models";
 declare const process: { env: Record<string, string | undefined> };
 const MAX_ATTEMPTS_PER_MODEL = 2;
 /** Higher caps reduce cut-off mid-sentence; attempt 2 bumps further if needed. */

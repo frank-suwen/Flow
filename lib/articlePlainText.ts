@@ -1,4 +1,3 @@
-// FILE: api/lib/articlePlainText.ts
 // Shared HTML fetch + plain-text extraction for summarize, blog deep dive, and /api/article-text.
 
 export const MAX_ARTICLE_PLAIN_CHARS = 30_000;
