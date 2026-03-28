@@ -1,5 +1,3 @@
-/* FILE: frontend/src/Header.css */
-
 .header {
   position: sticky;
   top: 0;
@@ -8,13 +6,15 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
-  margin: 0 1rem 1rem;
-  padding: 1rem 1.25rem;
-  padding-top: max(1rem, var(--safe-area-top));
+  gap: var(--space-4);
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  padding-top: max(var(--space-4), var(--safe-area-top));
   background: var(--card);
-  border-radius: 0 0 16px 16px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .header-text {
@@ -22,35 +22,39 @@
 }
 
 .header-title {
-  margin: 0 0 0.15rem;
-  font-size: 1.75rem;
-  font-weight: 700;
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xl);
+  font-weight: 600;
   letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
 }
 
 .header-subtitle {
   margin: 0;
-  font-size: 0.9rem;
-  color: var(--muted);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: var(--leading-normal);
 }
 
 .header-refresh-meta {
-  margin: 0.2rem 0 0;
-  font-size: 0.78rem;
-  color: var(--muted);
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: var(--leading-normal);
 }
 
 .header-refresh-summary {
-  margin: 0.1rem 0 0;
-  font-size: 0.78rem;
-  color: var(--muted);
-  opacity: 0.92;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: var(--leading-normal);
 }
 
 .header-refresh-notice {
-  margin: 0.15rem 0 0;
-  font-size: 0.8rem;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
   color: var(--accent);
+  line-height: var(--leading-normal);
 }
 
 .header-refresh {
@@ -58,21 +62,28 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
   background: var(--card-hover);
-  color: var(--text);
-  transition: background 0.2s, color 0.2s;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast), transform var(--transition-fast);
 }
 
 .header-refresh:hover:not(:disabled) {
-  background: var(--border);
+  background: var(--surface);
   color: var(--accent);
+  border-color: var(--text-tertiary);
+}
+
+.header-refresh:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .header-refresh:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 

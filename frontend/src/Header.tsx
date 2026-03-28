@@ -1,10 +1,8 @@
-// FILE: frontend/src/Header.tsx
-
 import "./Header.css";
 
 function RefreshIcon({ className }: { className?: string }) {
   return (
-    <svg className={className} width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg className={className} width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M23 4v6h-6" />
       <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
     </svg>
@@ -33,9 +31,9 @@ function relativeSince(ts: number): string {
   return `${Math.floor(diff / 86_400_000)}d ago`;
 }
 
-export function Header({ storyCount, onRefresh, loading, lastRefreshedAt, refreshNotice, refreshSummary }: Props) {
+export function Header({ storyCount, onRefresh, loading, lastRefreshedAt, refreshSummary }: Props) {
   const refreshText = loading
-    ? "Refreshing sources..."
+    ? "Refreshing sources…"
     : lastRefreshedAt
       ? `Last refreshed ${relativeSince(lastRefreshedAt)}`
       : "Not refreshed yet";
@@ -56,11 +54,6 @@ export function Header({ storyCount, onRefresh, loading, lastRefreshedAt, refres
           {storyCount === 0 ? "No stories yet" : `${storyCount} ${storyCount === 1 ? "story" : "stories"} for you`}
         </p>
         <p className="header-refresh-meta">{refreshText}</p>
-        {refreshNotice && (
-          <p className="header-refresh-notice" aria-live="polite">
-            {refreshNotice}
-          </p>
-        )}
         {summaryParts.length > 0 && (
           <p className="header-refresh-summary">{summaryParts.join(" · ")}</p>
         )}

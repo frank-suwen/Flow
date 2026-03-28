@@ -1,6 +1,7 @@
 // FILE: frontend/src/App.tsx
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { toast } from "sonner";
 import type { FeedItem } from "./api";
 import { fetchHfDailyPaper, fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
 import {
@@ -129,7 +130,6 @@ export default function App() {
     skipped: number;
     failed: number;
   } | null>(null);
-  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [showSources, setShowSources] = useState(false);
   const [viewingItem, setViewingItem] = useState<MergedItem | null>(null);
   const [itemVoteMap, setItemVoteMap] = useState<Record<string, FeedItemVoteRecord>>(() =>
@@ -154,31 +154,21 @@ export default function App() {
     setReadStatsBySource(loadReadStatsBySource(sources.map((s) => s.id)));
   }, [sources]);
 
-  useEffect(() => {
-    if (!refreshNotice) return;
-    const id = window.setTimeout(() => setRefreshNotice(null), 4000);
-    return () => window.clearTimeout(id);
-  }, [refreshNotice]);
-
   const onRefresh = useCallback(async () => {
     if (loading) {
-      setRefreshNotice("Refresh in progress. Please wait...");
+      toast("Refresh in progress. Please wait…");
       return;
     }
     if (lastRefreshedAt != null) {
       const elapsed = Date.now() - lastRefreshedAt;
       if (elapsed < REFRESH_COOLDOWN_MS) {
-        const elapsedSec = Math.max(1, Math.floor(elapsed / 1000));
         const remainingSec = Math.max(1, Math.ceil((REFRESH_COOLDOWN_MS - elapsed) / 1000));
-        setRefreshNotice(
-          `Last refresh was ${elapsedSec}s ago. Please try again in ${remainingSec}s.`
-        );
+        toast(`Please try again in ${remainingSec}s`);
         return;
       }
     }
     const shouldPinToTopAfterRefresh = window.scrollY < 140;
     setLoading(true);
-    setRefreshNotice(null);
     const nextErrors: Record<string, string> = {};
     const nextSummary = { updated: 0, cached: 0, skipped: 0, failed: 0 };
     const results: { sourceId: string; sourceName: string; items: FeedItem[] }[] = [];
@@ -420,6 +410,7 @@ export default function App() {
   const onHide = useCallback((id: string) => {
     setHiddenIds(addHiddenId(hiddenIds, id));
     setItems((prev) => prev.filter((i) => i.id !== id));
+    toast("Removed from feed");
   }, [hiddenIds, setHiddenIds]);
 
   const onDeleteFromReader = useCallback(() => {
@@ -437,6 +428,7 @@ export default function App() {
       return next;
     });
     setViewingItem(null);
+    toast("Removed from feed");
   }, [viewingItem, hiddenIds, setHiddenIds]);
 
   const onOpenOriginal = useCallback((url: string) => {
@@ -457,6 +449,7 @@ export default function App() {
         });
       } else {
         await navigator.clipboard.writeText(item.link);
+        toast("Link copied to clipboard");
       }
     } catch {
       window.open(item.link, "_blank", "noopener,noreferrer");
@@ -617,15 +610,24 @@ export default function App() {
         loading={loading}
         lastRefreshedAt={lastRefreshedAt}
         refreshSummary={refreshSummary}
-        refreshNotice={refreshNotice}
+        refreshNotice={null}
       />
       {perSourceErrors && Object.keys(perSourceErrors).length > 0 && (
-        <div className="errors">
+        <div className="errors" role="alert">
           {Object.entries(perSourceErrors).map(([id, msg]) => (
-            <div key={id} className="error-item" role="alert">
-              {sources.find((s) => s.id === id)?.name ?? id}: {msg}
+            <div key={id} className="error-item">
+              <span>{sources.find((s) => s.id === id)?.name ?? id}: {msg}</span>
             </div>
           ))}
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ marginLeft: "auto", color: "var(--danger)" }}
+            onClick={() => setPerSourceErrors({})}
+            aria-label="Dismiss errors"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+          </button>
         </div>
       )}
       {showSources ? (

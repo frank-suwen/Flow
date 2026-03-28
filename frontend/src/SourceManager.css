@@ -1,30 +1,28 @@
-/* FILE: frontend/src/SourceManager.css */
-
 .source-manager {
-  padding: 0 1rem 1rem;
-  max-width: 36rem;
+  padding: 0 var(--space-4) var(--space-4);
+  max-width: var(--feed-max-width);
   margin: 0 auto;
 }
 
 .source-manager-toolbar {
   display: flex;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
-/* Card style (match feed list) */
+/* Section cards */
 .source-manager-section {
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-3);
   padding: 0;
   background: var(--card);
-  border-radius: 16px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
   overflow: hidden;
-  border: none;
 }
 
 .source-manager-section--expanded {
-  padding: 1.1rem 1.25rem;
+  padding: var(--space-4) var(--space-5);
 }
 
 .source-manager-section--collapsed .source-manager-section-header {
@@ -36,10 +34,10 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 1rem 1.25rem;
+  padding: var(--space-4) var(--space-5);
   margin: 0;
   font: inherit;
-  font-size: 1rem;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--text);
   text-align: left;
@@ -47,6 +45,7 @@
   border: none;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: color var(--transition-fast);
 }
 
 .source-manager-section-header:hover {
@@ -55,32 +54,34 @@
 
 .source-manager-section-title {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
 .source-manager-section-chevron {
   flex-shrink: 0;
-  font-size: 0.75rem;
-  color: var(--muted);
-  margin-left: 0.5rem;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-left: var(--space-2);
+  transition: transform var(--transition-fast);
 }
 
 .source-manager-section--expanded .source-manager-section-header {
-  padding-bottom: 0.5rem;
+  padding-bottom: var(--space-2);
 }
 
 .source-manager-section-content {
-  padding: 0 1.25rem 1.1rem;
+  padding: 0 var(--space-5) var(--space-4);
 }
 
 .source-manager-hint {
-  margin: 0 0 0.75rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-  line-height: 1.4;
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: var(--leading-normal);
 }
 
+/* Inline form */
 .source-form--inline {
   flex-direction: row;
   flex-wrap: wrap;
@@ -88,6 +89,7 @@
   padding: 0;
   background: transparent;
   border: none;
+  box-shadow: none;
 }
 
 .source-form--inline .source-input {
@@ -99,22 +101,32 @@
   flex-shrink: 0;
 }
 
+/* Buttons */
 .source-btn {
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  font-size: 0.9rem;
-  background: var(--border);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  font-weight: 500;
+  background: var(--card-hover);
   color: var(--text);
+  border: 1px solid var(--border);
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast), transform var(--transition-fast);
 }
 
 .source-btn:hover {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--surface);
+  border-color: var(--text-tertiary);
+}
+
+.source-btn:active {
+  transform: scale(0.98);
 }
 
 .source-btn--primary {
   background: var(--accent);
   color: var(--on-accent);
+  border-color: transparent;
 }
 
 .source-btn--primary:hover {
@@ -122,62 +134,79 @@
 }
 
 .source-btn--danger:hover {
-  background: var(--danger);
-  color: var(--on-accent);
+  background: var(--danger-subtle);
+  color: var(--danger);
+  border-color: var(--danger);
 }
 
-/* Card style for add/edit forms */
+/* Form card */
 .source-form {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-  padding: 1.1rem 1.25rem;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-4) var(--space-5);
   background: var(--card);
-  border-radius: 16px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
   overflow: hidden;
-  border: none;
 }
 
+/* Input */
 .source-input {
   width: 100%;
-  padding: 0.6rem 0.75rem;
-  font-size: 1rem;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-base);
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.source-input:hover {
+  border-color: var(--text-tertiary);
+}
+
+.source-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+  outline: none;
 }
 
 .source-input::placeholder {
-  color: var(--muted);
+  color: var(--text-tertiary);
 }
 
 .source-form-actions {
   display: flex;
-  gap: 0.5rem;
-  margin-top: 0.25rem;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
+/* Source list */
 .source-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--space-3);
 }
 
-/* Card style (match feed list) for each source */
 .source-row {
   padding: 0;
   background: var(--card);
-  border-radius: 16px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
   overflow: hidden;
-  transition: background 0.2s, box-shadow 0.2s;
-  border: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.source-row:hover {
+  border-color: var(--text-tertiary);
 }
 
 .source-row-header {
@@ -185,13 +214,14 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 1.1rem 1.25rem;
+  padding: var(--space-4) var(--space-5);
   font: inherit;
   text-align: left;
   background: none;
   border: none;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: color var(--transition-fast);
 }
 
 .source-row-header:hover {
@@ -207,6 +237,7 @@
 .source-row--edit .source-form {
   margin-bottom: 0;
   box-shadow: none;
+  border: none;
 }
 
 .source-row-info {
@@ -225,30 +256,31 @@
 
 .source-row-stats {
   display: block;
-  margin-top: 0.2rem;
-  font-size: 0.8rem;
-  color: var(--muted);
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
 }
 
 .source-row-chevron {
   flex-shrink: 0;
-  font-size: 0.75rem;
-  color: var(--muted);
-  margin-left: 0.5rem;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-left: var(--space-2);
+  transition: transform var(--transition-fast);
 }
 
 .source-row-content {
-  padding: 0 1.25rem 1.1rem;
+  padding: 0 var(--space-5) var(--space-4);
 }
 
 .source-row-content .source-row-info {
-  margin-bottom: 0.6rem;
+  margin-bottom: var(--space-3);
 }
 
 .source-row-url {
   display: block;
-  font-size: 0.85rem;
-  color: var(--muted);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -256,63 +288,65 @@
 
 .source-row-total {
   display: block;
-  margin-top: 0.35rem;
-  font-size: 0.8rem;
-  color: var(--muted);
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
 }
 
 .source-row-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
   flex-shrink: 0;
 }
 
+/* Analytics section */
 .source-analytics {
-  margin: 0.25rem 0 0.85rem;
-  padding: 0.7rem;
-  border: 1px solid #d7dce5;
-  border-radius: 0.9rem;
-  background: #fff;
+  margin: var(--space-1) 0 var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-xs);
 }
 
 .source-analytics-title {
-  margin: 0 0 0.6rem;
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: #222;
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .source-analytics-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.6rem;
+  gap: var(--space-3);
 }
 
 .source-chart {
-  border: 1px solid #e4e8ef;
-  border-radius: 0.8rem;
-  padding: 0.55rem;
-  background: #fbfcff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background: var(--card-hover);
 }
 
 .source-chart-title {
-  margin: 0 0 0.45rem;
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: #334;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .source-chart-empty {
-  margin: 0.2rem 0;
-  font-size: 0.8rem;
-  color: #6f7784;
+  margin: var(--space-1) 0;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
 }
 
 .source-chart-visual-wrap {
   position: relative;
   width: 96px;
   height: 96px;
-  margin: 0 auto 0.45rem;
+  margin: 0 auto var(--space-2);
 }
 
 .source-chart-svg {
@@ -321,7 +355,7 @@
 
 .source-chart-track {
   fill: none;
-  stroke: #ebeff5;
+  stroke: var(--border);
   stroke-width: 12;
 }
 
@@ -343,17 +377,17 @@
 }
 
 .source-chart-total {
-  font-size: 1rem;
+  font-size: var(--text-lg);
   font-weight: 700;
-  color: #222;
-  line-height: 1.1;
+  color: var(--text);
+  line-height: var(--leading-tight);
 }
 
 .source-chart-total-label {
-  font-size: 0.66rem;
-  color: #77808d;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
 }
 
 .source-chart-legend {
@@ -361,25 +395,25 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.2rem;
+  gap: var(--space-1);
 }
 
 .source-chart-legend-item {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.76rem;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
 }
 
 .source-chart-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
 }
 
 .source-chart-label {
-  color: #3b4250;
+  color: var(--text-secondary);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -388,6 +422,6 @@
 
 .source-chart-value {
   font-variant-numeric: tabular-nums;
-  color: #20242c;
+  color: var(--text);
   font-weight: 600;
 }

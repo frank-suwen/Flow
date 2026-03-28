@@ -1,21 +1,85 @@
-/* FILE: frontend/src/index.css */
+/* ===== Design Tokens ===== */
 
 :root {
-  --bg: #f2f2f4;
+  /* Spacing (8px grid) */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --leading-tight: 1.2;
+  --leading-snug: 1.35;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.6;
+
+  /* Colors — neutral-forward, warm accent */
+  --bg: #f8f9fa;
   --surface: #ffffff;
   --card: #ffffff;
-  --card-hover: #f8f8f9;
-  --border: #e5e5e7;
-  --text: #1a1a1a;
-  --muted: #6e6e73;
-  --accent: #e07c54;
-  --accent-hover: #d96a42;
+  --card-hover: #f9fafb;
+  --border: #e5e7eb;
+  --border-subtle: #f3f4f6;
+  --text: #111827;
+  --text-secondary: #6b7280;
+  --text-tertiary: #9ca3af;
+  --accent: #e07050;
+  --accent-hover: #d35d3e;
+  --accent-subtle: rgba(224, 112, 80, 0.08);
   --on-accent: #ffffff;
-  --danger: #c0392b;
+  --danger: #ef4444;
+  --danger-hover: #dc2626;
+  --danger-subtle: rgba(239, 68, 68, 0.07);
+  --success: #10b981;
+  --success-subtle: rgba(16, 185, 129, 0.08);
+  --warning: #f59e0b;
+  --warning-subtle: rgba(245, 158, 11, 0.08);
+
+  /* Kept for backward compat in component CSS that still uses --muted */
+  --muted: var(--text-secondary);
+  --error: var(--danger);
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-full: 9999px;
+
+  /* Transitions */
+  --transition-fast: 150ms ease;
+  --transition-normal: 200ms ease;
+  --transition-slow: 300ms ease;
+
+  /* Layout */
   --safe-area-bottom: env(safe-area-inset-bottom, 0);
   --safe-area-top: env(safe-area-inset-top, 0);
-  --nav-height: 58px;
+  --nav-height: 56px;
+  --feed-max-width: 40rem;
+  --reader-max-width: 48rem;
 }
+
+/* ===== Reset ===== */
 
 *,
 *::before,
@@ -30,11 +94,15 @@ html {
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
   background: var(--bg);
   color: var(--text);
   min-height: 100dvh;
   padding-bottom: calc(var(--nav-height) + var(--safe-area-bottom));
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
@@ -45,12 +113,15 @@ body {
   min-height: 100dvh;
 }
 
+/* ===== Base element resets ===== */
+
 button {
   font: inherit;
   color: inherit;
   cursor: pointer;
   border: none;
   background: none;
+  padding: 0;
 }
 
 a {
@@ -58,20 +129,283 @@ a {
   text-decoration: none;
 }
 
+a:hover {
+  color: var(--accent-hover);
+}
+
 a:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* ===== Buttons ===== */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+  border-radius: var(--radius-md);
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast), box-shadow var(--transition-fast),
+    transform var(--transition-fast);
+  white-space: nowrap;
+  user-select: none;
+  min-height: 36px;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid transparent;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--card-hover);
+  color: var(--text);
+  border-color: var(--text-tertiary);
+}
+
+.btn-danger {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-subtle);
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.btn-icon {
+  padding: var(--space-2);
+  min-height: 32px;
+  min-width: 32px;
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  background: transparent;
+  border: none;
+}
+
+.btn-icon:hover:not(:disabled) {
+  background: var(--card-hover);
+  color: var(--text);
+}
+
+.btn-sm {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  min-height: 30px;
+}
+
+/* ===== Inputs ===== */
+
+.input {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-base);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  min-height: 36px;
+}
+
+.input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.input:hover:not(:disabled) {
+  border-color: var(--text-tertiary);
+}
+
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+  outline: none;
+}
+
+/* ===== Card ===== */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ===== Skeleton ===== */
+
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.25; }
+}
+
+.skeleton {
+  background: var(--border);
+  border-radius: var(--radius-sm);
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: var(--radius-sm);
+}
+
+.skeleton-line-sm {
+  height: 10px;
+  width: 60%;
+}
+
+.skeleton-line-lg {
+  height: 18px;
+  width: 80%;
+}
+
+.skeleton-circle {
+  border-radius: var(--radius-full);
+}
+
+/* ===== Alert strips ===== */
+
 .errors {
-  padding: 0.75rem 1.25rem;
-  background: rgba(224, 108, 117, 0.1);
-  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  margin: 0 var(--space-4) var(--space-3);
+  background: var(--danger-subtle);
+  border: 1px solid rgba(239, 68, 68, 0.15);
+  border-radius: var(--radius-lg);
+}
+
+.errors > .error-item {
+  flex: 1 1 100%;
 }
 
 .error-item {
-  font-size: 0.9rem;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
   color: var(--danger);
-  margin: 0.25rem 0;
+  line-height: var(--leading-normal);
+}
+
+.error-item + .error-item {
+  margin-top: var(--space-2);
+}
+
+.error-item::before {
+  content: "";
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: var(--radius-full);
+  background: var(--danger);
+}
+
+/* ===== Screen-reader only ===== */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ===== Responsive ===== */
+
+@media (max-width: 480px) {
+  :root {
+    --feed-max-width: 100%;
+  }
+
+  .header {
+    margin: 0 var(--space-2) var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .feed-card-inner {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .feed-card-share span {
+    display: none;
+  }
+
+  .errors {
+    margin: 0 var(--space-2) var(--space-2);
+  }
+}
+
+@media (min-width: 768px) {
+  :root {
+    --feed-max-width: 42rem;
+    --reader-max-width: 52rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --feed-max-width: 44rem;
+    --reader-max-width: 54rem;
+  }
+}
+
+/* ===== Disable hover effects on touch ===== */
+@media (hover: none) {
+  .feed-card:hover {
+    border-color: var(--border);
+    box-shadow: var(--shadow-xs);
+    transform: none;
+  }
+
+  .source-row:hover {
+    border-color: var(--border);
+  }
+
+  .reader-comment:hover {
+    border-color: var(--border);
+  }
 }
