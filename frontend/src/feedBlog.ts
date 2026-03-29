@@ -24,20 +24,24 @@ export function isBlogFeedSource(sourceId: string): boolean {
 }
 
 export type ApplySingleBlogSlotOptions<T extends BlogSlotItem> = {
-  /** Full merge result, newest-first (same order as mergeAndSort). */
+  /** Full merge result, newest-first (same order as mergeAndSort). Items already excluded by hiddenIds. */
   mergedNewestFirst: T[];
-  seenItemIds: Record<string, string>;
   maxFeedItems: number;
 };
 
 /**
- * At most one blog item: per blog source take up to MAX_BLOG_CANDIDATES_PER_SOURCE newest,
- * exclude seen ids, pick global newest winner, reserve one list slot (24 non-blog + 1 blog).
+ * At most one blog item per refresh: per blog source take up to
+ * MAX_BLOG_CANDIDATES_PER_SOURCE newest, pick the global newest winner,
+ * and reserve one list slot (maxFeedItems-1 non-blog + 1 blog).
+ *
+ * Deleted (hidden) items are already excluded upstream by mergeAndSort,
+ * so read-but-not-deleted blog posts remain eligible and will reappear
+ * until the user explicitly deletes them.
  */
 export function applySingleBlogSlot<T extends BlogSlotItem>(
   opts: ApplySingleBlogSlotOptions<T>
 ): T[] {
-  const { mergedNewestFirst, seenItemIds, maxFeedItems } = opts;
+  const { mergedNewestFirst, maxFeedItems } = opts;
   const nonBlog = mergedNewestFirst.filter((i) => !isBlogFeedSource(i.sourceId));
 
   const pool: T[] = [];
@@ -49,8 +53,7 @@ export function applySingleBlogSlot<T extends BlogSlotItem>(
     pool.push(...fromSource);
   }
 
-  const eligible = pool.filter((i) => !seenItemIds[i.id]);
-  const winner = eligible.length > 0 ? [...eligible].sort(byPublishedAtDesc)[0] : undefined;
+  const winner = pool.length > 0 ? [...pool].sort(byPublishedAtDesc)[0] : undefined;
 
   const nonBlogNewestFirst = [...nonBlog].sort(byPublishedAtDesc);
   const nonBlogTake = winner

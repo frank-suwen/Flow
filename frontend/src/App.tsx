@@ -30,7 +30,6 @@ import {
   addHiddenId,
   loadFeedItemVoteMap,
   updateFeedItemVoteInMap,
-  loadSeenItemIdsSnapshot,
   type SourceReadStats,
   type RssSource,
   type FeedItemVoteRecord,
@@ -243,7 +242,6 @@ export default function App() {
                   description: cached.item.description,
                 }],
               });
-              nextErrors[src.id] = "Macro wrap generation is temporarily unavailable. Showing last cached wrap.";
               nextSummary.cached += 1;
               continue;
             }
@@ -366,10 +364,6 @@ export default function App() {
                   description: paperCached.item.description,
                 }],
               });
-              nextErrors[src.id] =
-                hfErr instanceof Error
-                  ? hfErr.message
-                  : "Daily HF Paper is temporarily unavailable. Showing last cached paper.";
               nextSummary.cached += 1;
               continue;
             }
@@ -388,7 +382,6 @@ export default function App() {
     const merged = mergeAndSort(results, hiddenIds);
     const displayItems = applySingleBlogSlot({
       mergedNewestFirst: merged,
-      seenItemIds: loadSeenItemIdsSnapshot(),
       maxFeedItems: MAX_FEED_ITEMS,
     });
     setItems(displayItems);

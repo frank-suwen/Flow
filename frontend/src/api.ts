@@ -60,7 +60,7 @@ export async function fetchSummarize(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<SummarizeResponse>;
 }
@@ -100,7 +100,7 @@ export async function fetchExplain(title: string, summary: string): Promise<Expl
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<ExplainResponse>;
 }
@@ -121,7 +121,7 @@ export async function fetchMacroWrap(dayKey: string, weekdayName: string): Promi
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<MacroWrapResponse>;
 }
@@ -153,7 +153,7 @@ export async function fetchDailyQuestion(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<DailyQuestionResponse>;
 }
@@ -185,7 +185,7 @@ export async function fetchHfDailyPaper(params: {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<HfDailyPaperResponse>;
 }
@@ -389,7 +389,7 @@ export async function fetchImprovedAnswer(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { details?: string })?.details ?? (body as { error?: string })?.error ?? `HTTP ${res.status}`);
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<ImproveAnswerResponse>;
 }

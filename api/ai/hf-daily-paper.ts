@@ -29,7 +29,10 @@ function parseOrderedPaperIds(html: string): string[] {
   return out;
 }
 
-async function fetchArxivMetadata(arxivId: string): Promise<{ title: string; abstract: string } | null> {
+const ARXIV_MAX_RETRIES = 2;
+const ARXIV_RETRY_BASE_MS = 1000;
+
+async function fetchArxivMetadataOnce(arxivId: string): Promise<{ title: string; abstract: string } | null> {
   const url = `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), ARXIV_FETCH_TIMEOUT_MS);
@@ -58,6 +61,17 @@ async function fetchArxivMetadata(arxivId: string): Promise<{ title: string; abs
     clearTimeout(timeoutId);
     return null;
   }
+}
+
+async function fetchArxivMetadata(arxivId: string): Promise<{ title: string; abstract: string } | null> {
+  for (let attempt = 0; attempt <= ARXIV_MAX_RETRIES; attempt++) {
+    const result = await fetchArxivMetadataOnce(arxivId);
+    if (result) return result;
+    if (attempt < ARXIV_MAX_RETRIES) {
+      await new Promise((r) => setTimeout(r, ARXIV_RETRY_BASE_MS * (attempt + 1)));
+    }
+  }
+  return null;
 }
 
 async function fetchHfWeeklyHtml(weekKey: string): Promise<string | null> {
@@ -125,7 +139,7 @@ export async function POST(request: Request): Promise<Response> {
       return new Response(
         JSON.stringify({
           error: "Could not load Hugging Face weekly papers",
-          details: `week=${weekKey}`,
+          details: `Could not load papers for week ${weekKey}`,
         }),
         { status: 502, headers: { "Content-Type": "application/json" } }
       );
@@ -165,7 +179,7 @@ export async function POST(request: Request): Promise<Response> {
       return new Response(
         JSON.stringify({
           error: "Could not fetch paper metadata from arXiv",
-          details: `id_list=${chosen}`,
+          details: `arXiv metadata unavailable for ${chosen}`,
         }),
         { status: 502, headers: { "Content-Type": "application/json" } }
       );
