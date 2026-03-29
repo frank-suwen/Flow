@@ -6,17 +6,19 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 
 ## Architecture (high level)
 
-- **Frontend**: SPA built with Vite + React + TypeScript. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
+- **Frontend**: SPA built with Vite 5 + React 18 + TypeScript. Modern SaaS-style design system using plain CSS with custom properties (design tokens). Toast notifications via `sonner`. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
 - **Backend**: Multiple Vercel serverless functions under `/api/*`:
   - `GET /api/fetch` for source ingestion/normalization
   - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`, `POST /api/ai/paper-deep-read`, `POST /api/ai/paper-assist`, `GET|POST /api/article-text` (allowlisted article HTML → plain text for blog deep dive)
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
+- **Shared libraries**: Reusable server-side code lives in `/lib/*` (outside `/api/` so Vercel does not count them as separate serverless functions — Hobby plan limit is 12).
 - **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
-- **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources.
+- **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources. When a source fails but a cached version exists (e.g. Daily HF Paper, Macro Wrap), the cached content is served silently without an error banner.
 - **Special synthetic sources**:
   - Daily Macro Market Wrap: at most once per US/Eastern weekday, with cache fallback.
   - Daily Interview Question: deterministic per US/Eastern 12-hour slot (`AM` / `PM`) for up to ~2/day cadence.
-  - **Daily HF Paper**: one pick per **same** US/Eastern 12-hour slot (`AM` / `PM`) as the interview question. The server loads [Hugging Face weekly papers](https://huggingface.co/papers) (`/papers/week/YYYY-Www`) in **page order**, skips papers already **opened in the reader** (`hf-paper-{id}` in read stats) and skips the sibling slot’s paper for the same calendar day; title/abstract from the **arXiv API**; `link` is `arxiv.org/abs/...`. If nothing in the current week qualifies, the API returns an error (no older-week fallback). Read IDs expire with the same TTL as other seen items (~30 days).
+  - **Daily HF Paper**: one pick per **same** US/Eastern 12-hour slot (`AM` / `PM`) as the interview question. The server loads [Hugging Face weekly papers](https://huggingface.co/papers) (`/papers/week/YYYY-Www`) in **page order**, skips papers already **opened in the reader** (`hf-paper-{id}` in read stats) and skips the sibling slot's paper for the same calendar day; title/abstract from the **arXiv API** (with up to 2 retries and linear backoff on transient failures); `link` is `arxiv.org/abs/...`. If nothing in the current week qualifies, the API returns an error (no older-week fallback). Read IDs expire with the same TTL as other seen items (~30 days).
+- **Engineering blog sources** (e.g. Netflix Tech Blog): fetched as regular RSS but displayed through a **single-slot reservation** system. At most one blog item appears per refresh (the newest post across all blog sources). Only explicitly **deleted** (hidden) blog posts are excluded — read-but-not-deleted posts remain eligible and reappear until the user removes them. New blog sources (e.g. Uber, OpenAI) can be added by registering their source ID in `BLOG_SOURCE_IDS`.
 - **Reader behavior**:
   - AI summary for regular items.
   - Daily question reader supports `Show reference answer` and `Generate better answer`.
@@ -28,7 +30,20 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Reddit comments: JSON-first with RSS fallback.
   - HN comments: tree-based fetch from official Firebase API.
   - Both comment APIs are cached for up to 2 minutes (`Cache-Control: max-age=120`), and reader UX exposes refresh state.
-- **Deployment**: Single Vercel project serves frontend and API together; no separate infrastructure required.
+- **Deployment**: Single Vercel project serves frontend and API together; no separate infrastructure required. Shared library code lives in `/lib/` (not `/api/`) to stay within the Vercel Hobby plan's 12 serverless function limit.
+
+## Design system
+
+The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
+
+- **Typography**: Inter font family with a scalable type system (12px–24px).
+- **Spacing**: Consistent 8px grid system via CSS custom properties (`--sp-1` through `--sp-12`).
+- **Colors**: Neutral-forward palette with warm accent (`--accent`), semantic danger/success tokens.
+- **Components**: Standardized `.btn`, `.btn-primary`, `.btn-ghost`, `.btn-danger`, `.btn-icon`, `.input`, and `.card` utility classes.
+- **Loading states**: Skeleton placeholders with pulse animation for feed cards.
+- **Feedback**: Toast notifications (bottom-center) for actions like share, delete, and refresh cooldown.
+- **Responsiveness**: Media queries for mobile (≤480px), tablet (481–768px), and desktop (769px+). Touch-device hover states disabled via `@media (hover: none)`.
+- **Interactions**: Subtle hover/active states with `translateY` and shadow transitions; `focus-visible` outlines for keyboard navigation.
 
 ## Key implementation details
 
@@ -36,7 +51,11 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Stable item IDs via RSS/Atom GUID/ID when available, else hash of `(sourceUrl + link)`.
   - Deduplication by `id`, merge sort by `publishedAt` (newest first), take the top 25, then **display** that slice oldest-first (so the same 25 newest items appear with older posts at the top for comment-rich reading).
   - Reddit RSS fallback includes normalization of bullet-heavy `<pre><code>` blocks into semantic lists.
-  - **Team Blind** (`teamblind.com`): not RSS—homepage HTML is scanned for `/post/` links, then each post URL is fetched to build title/description. Homepage anchor text is often short or empty in the server-rendered HTML while the post page still parses well, so there is **no minimum length** on that list anchor; previews must still meet the API’s short-text threshold after per-post extraction.
+  - **Team Blind** (`teamblind.com`): not RSS—homepage HTML is scanned for `/post/` links, then each post URL is fetched to build title/description. Homepage anchor text is often short or empty in the server-rendered HTML while the post page still parses well, so there is **no minimum length** on that list anchor; previews must still meet the API's short-text threshold after per-post extraction.
+- **Error handling**:
+  - API error responses include both `error` (human-readable) and `details` (debug info) fields. The frontend prefers `error` for display and falls back to `details`.
+  - arXiv metadata fetch includes retry logic (up to 2 retries with 1s/2s linear backoff) to handle transient API flakiness.
+  - When cached content is available for a failing source, the cache is served silently without surfacing an error banner.
 - **Sanitization/rendering**:
   - HTML content is sanitized client-side before rendering.
   - Improved answers use Markdown -> HTML (`marked`) -> sanitize (`DOMPurify`).
@@ -56,20 +75,21 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 ├── api/
 │   ├── fetch.ts                  # GET /api/fetch?url=... — fetch and normalize source items
 │   ├── article-text.ts           # GET|POST /api/article-text — plain article text (allowlisted hosts)
-│   ├── lib/
-│   │   └── articlePlainText.ts   # Shared fetch + HTML strip (summarize, blog dive, article-text)
 │   ├── comments.ts               # GET /api/comments?url=... — Reddit comments (JSON first, RSS fallback)
 │   ├── comments/
 │   │   └── hn.ts                 # GET /api/comments/hn?id=... — HN comments
 │   └── ai/
 │       ├── summarize.ts          # POST /api/ai/summarize
-│       ├── explain.ts            # POST /api/ai/explain — “Explain simply” (higher maxOutputTokens; 503 + friendly message if still truncated)
+│       ├── explain.ts            # POST /api/ai/explain
 │       ├── macro-wrap.ts         # POST /api/ai/macro-wrap
-│       ├── daily-question.ts     # POST /api/ai/daily-question (12-hour cadence key support)
-│       ├── hf-daily-paper.ts     # POST /api/ai/hf-daily-paper (HF weekly list order + arXiv metadata)
+│       ├── daily-question.ts     # POST /api/ai/daily-question
+│       ├── hf-daily-paper.ts     # POST /api/ai/hf-daily-paper (HF weekly list + arXiv metadata w/ retry)
 │       ├── improve-answer.ts     # POST /api/ai/improve-answer
-│       ├── paper-deep-read.ts    # POST /api/ai/paper-deep-read (structured analysis + next steps, Gemini JSON)
+│       ├── paper-deep-read.ts    # POST /api/ai/paper-deep-read (structured analysis + next steps)
 │       └── paper-assist.ts       # POST /api/ai/paper-assist (presets | term | chat)
+├── lib/
+│   ├── models.ts                 # Gemini model list + base URL (shared by AI endpoints)
+│   └── articlePlainText.ts       # Shared HTML fetch + strip (summarize, blog dive, article-text)
 ├── data/
 │   └── daily_questions.csv       # Daily interview question bank
 ├── frontend/
@@ -80,22 +100,24 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 │   │   ├── ReaderView.tsx        # In-app reader, AI actions, comments, refresh UX
 │   │   ├── PaperDeepDivePanel.tsx # Deep dive: paper (HF + arXiv) or blog (Netflix / Medium)
 │   │   ├── paperUtils.ts         # isPaperDeepDiveEligible, isBlogDeepDiveEligible, abstract extraction
-│   │   ├── FeedList.tsx          # Merged feed list; hide/open/share
+│   │   ├── FeedList.tsx          # Merged feed list with skeleton loading and empty states
+│   │   ├── feedBlog.ts           # Blog slot reservation logic (1 slot across all blog sources)
 │   │   ├── Header.tsx
 │   │   ├── BottomNav.tsx
-│   │   ├── SourceManager.tsx     # Source CRUD + optional custom backend URL
+│   │   ├── SourceManager.tsx     # Source CRUD, read analytics, optional custom backend URL
 │   │   ├── api.ts                # Typed frontend API client
 │   │   ├── storage.ts            # localStorage models/caches/migrations
+│   │   ├── main.tsx              # React entry + Toaster (sonner)
+│   │   ├── index.css             # Design tokens, base styles, utility classes, responsive rules
 │   │   ├── *.css                 # Component styles
-│   │   ├── main.tsx              # React entry
 │   │   └── vite-env.d.ts
-│   ├── index.html
+│   ├── index.html                # HTML entry (Inter font, theme-color)
 │   ├── package.json
 │   ├── tsconfig.json
 │   ├── tsconfig.node.json
 │   └── vite.config.ts
 ├── .gitignore
-├── package.json                  # Root deps (API-side)
+├── package.json                  # Root deps (API-side: rss-parser)
 ├── vercel.json                   # Build + routing for frontend and /api/*
 └── README.md
 ```
@@ -106,7 +128,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 
 ### Run locally
 
-1. **Install dependencies (root + frontend)**  
+1. **Install dependencies (root + frontend)**
    From the project root:
 
    ```bash
@@ -114,7 +136,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
    cd frontend && npm install && cd ..
    ```
 
-2. **Option A – Full stack with Vercel CLI (recommended)**  
+2. **Option A – Full stack with Vercel CLI (recommended)**
    So the frontend talks to the same-origin API:
 
    ```bash
@@ -125,7 +147,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 
    **Blind diagnostics (optional):** to debug Team Blind scraping, run with `DEBUG_BLIND=1` (or `true` / `yes`). Server logs lines prefixed with `[blind-debug]` in this terminal; omit the variable in normal use.
 
-3. **Option B – Frontend only (no API)**  
+3. **Option B – Frontend only (no API)**
    If you only run the frontend, refresh will fail unless you point it at a deployed API:
 
    ```bash
@@ -142,7 +164,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 
 ### Deploy to Vercel (use from any device)
 
-1. **Sign in to Vercel** (free at [vercel.com](https://vercel.com)) if you haven’t.
+1. **Sign in to Vercel** (free at [vercel.com](https://vercel.com)) if you haven't.
 2. **From the project root** (e.g. `~/Downloads/projects/Flow`), run:
 
    ```bash
@@ -150,11 +172,11 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
    ```
 
    - First time: log in when prompted (browser or token). Choose your scope (e.g. personal).
-   - “Set up and deploy?” → **Y**.
-   - “Which scope?” → your account.
-   - “Link to existing project?” → **N** (or **Y** if you already created one).
-   - “What’s your project’s name?” → e.g. **flow** (or leave default).
-   - “In which directory is your code?” → **./** (Enter).
+   - "Set up and deploy?" → **Y**.
+   - "Which scope?" → your account.
+   - "Link to existing project?" → **N** (or **Y** if you already created one).
+   - "What's your project's name?" → e.g. **flow** (or leave default).
+   - "In which directory is your code?" → **./** (Enter).
    - Vercel will install deps, build, and give you a URL like `https://flow-xxx.vercel.app`.
 
 3. **Production URL (recommended):**
@@ -167,6 +189,8 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 
 **No env vars needed** for basic use; the app and API run on the same domain. Use that URL on any phone, tablet, or computer. On iPhone: open the URL in Safari → Share → Add to Home Screen.
 
+> **Vercel Hobby plan note:** The project is structured to stay within the 12 serverless function limit. Shared server-side code (`models.ts`, `articlePlainText.ts`) lives in `/lib/` rather than `/api/` so Vercel does not count them as functions.
+
 ---
 
 ## iPhone checklist
@@ -176,32 +200,32 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 1. Open the app in **Safari** (e.g. `https://your-app.vercel.app`).
 2. Tap the **Share** button (square with arrow).
 3. Scroll and tap **Add to Home Screen**.
-4. Edit the name if you want, then tap **Add**.  
+4. Edit the name if you want, then tap **Add**.
    The Flow icon will appear on your Home Screen. Opening it runs the app in a standalone-style window (no Safari UI). Works with normal MDM profiles; no special permissions.
 
 ### Test Refresh and Hide
 
-1. **Refresh**  
-   Tap **Refresh** in the header. The app fetches all sources, merges and dedupes, keeps the **25 newest** items, then lists them **oldest-first** (newest at the bottom). If a source fails, an error line appears for that source only; others still show.
+1. **Refresh**
+   Tap **Refresh** in the header. The app fetches all sources, merges and dedupes, keeps the **25 newest** items, then lists them **oldest-first** (newest at the bottom). If a source fails and no cache exists, an error line appears for that source only; others still show. Sources with cached fallbacks serve the cache silently.
 
-2. **Hide (delete after reading)**  
-   On any item, tap **Hide**. That item disappears and its ID is stored in `localStorage` under `rss_hidden_v1`; it will not show again on this device after future refreshes. This is device-only (no sync).
+2. **Hide (delete after reading)**
+   On any item, tap **Hide**. That item disappears and its ID is stored in `localStorage` under `rss_hidden_v1`; it will not show again on this device after future refreshes. For blog sources, hiding is the only way to permanently remove a post from the feed slot. This is device-only (no sync).
 
-3. **Sources**  
-   Tap **Sources** to add, edit, or delete feeds. Changes are saved in `localStorage` (`rss_sources_v1`). Defaults include a Reddit JSON feed, RSS/Atom feeds (e.g. CSS-Tricks, **Netflix Tech Blog** on `medium.com/feed/@NetflixTechBlog`), and synthetic daily sources.
+3. **Sources**
+   Tap **Sources** to add, edit, or delete feeds. Changes are saved in `localStorage` (`rss_sources_v1`). Defaults include Reddit JSON feeds, RSS/Atom feeds (e.g. CSS-Tricks, **Netflix Tech Blog** on `medium.com/feed/@NetflixTechBlog`), Hacker News, Team Blind, and synthetic daily sources (Macro Wrap, Interview Question, HF Paper).
 
 ---
 
 ## Environment variables
 
-- **`VITE_API_BASE_URL`**  
-  Optional. Base URL for the API (e.g. `https://your-project.vercel.app`).  
-  - **Omitted (or empty)** when the app is served from the same origin as the API (e.g. `vercel dev` or production on Vercel). The client then uses relative `/api/fetch?...`.  
+- **`VITE_API_BASE_URL`**
+  Optional. Base URL for the API (e.g. `https://your-project.vercel.app`).
+  - **Omitted (or empty)** when the app is served from the same origin as the API (e.g. `vercel dev` or production on Vercel). The client then uses relative `/api/fetch?...`.
   - **Set** only when the frontend runs on a different origin (e.g. local Vite dev against a deployed API). Example: `VITE_API_BASE_URL=https://flow-xxx.vercel.app` in `frontend/.env`.
 
-- **`GEMINI_API_KEY`**  
-  Optional. Used by backend AI features (summarize, explain, daily question, HF daily paper, improve answer, **paper deep read**, **paper assist**, etc.). Get a key at [Google AI Studio](https://aistudio.google.com/api-keys).  
-  - **Local:** Copy `.env.example` to `.env` and set `GEMINI_API_KEY=your_key`. Do not commit `.env`.  
+- **`GEMINI_API_KEY`**
+  Optional. Used by backend AI features (summarize, explain, daily question, HF daily paper, improve answer, **paper deep read**, **paper assist**, etc.). Get a key at [Google AI Studio](https://aistudio.google.com/api-keys).
+  - **Local:** Copy `.env.example` to `.env` and set `GEMINI_API_KEY=your_key`. Do not commit `.env`.
   - **Vercel:** Project → Settings → Environment Variables → add `GEMINI_API_KEY` with your key.
 
 No other environment variables are required for the current implementation.
@@ -216,10 +240,10 @@ No other environment variables are required for the current implementation.
   - `GET /api/article-text?url=<encoded_https_url>` or `POST /api/article-text` with body `{ url }`. Returns `{ text }` for **netflixtechblog.com** and **medium.com** hosts only (**403** otherwise). Uses browser-like `User-Agent` when fetching HTML.
 - **AI features**
   - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" }`; `scope: "comment"` summarizes a single comment (no URL fetch). In-reader **Summarize comment** on long Reddit/HN comments.
-  - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear “output limit” message instead of a half sentence.
+  - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear "output limit" message instead of a half sentence.
   - `POST /api/ai/macro-wrap`
   - `POST /api/ai/daily-question`
-  - `POST /api/ai/hf-daily-paper` — `{ slotKey?, weekKey, readPaperIds?, excludePaperIds? }`. `weekKey` is ISO `YYYY-Www` (same as client `getIsoWeekKey()`). Fetches `https://huggingface.co/papers/week/{weekKey}`, parses paper ids in **first-seen URL order**, picks the first id not in `readPaperIds` ∪ `excludePaperIds`. Returns `{ title, arxivId, arxivAbsUrl, abstractPlain, generatedAt }` or **503** if no eligible paper. Client uses stable feed item ids `hf-paper-{arxivId}` and caches per `slotKey` + `weekKey`.
+  - `POST /api/ai/hf-daily-paper` — `{ slotKey?, weekKey, readPaperIds?, excludePaperIds? }`. `weekKey` is ISO `YYYY-Www` (same as client `getIsoWeekKey()`). Fetches `https://huggingface.co/papers/week/{weekKey}`, parses paper ids in **first-seen URL order**, picks the first id not in `readPaperIds` ∪ `excludePaperIds`. arXiv metadata fetch retries up to 2 times with linear backoff. Returns `{ title, arxivId, arxivAbsUrl, abstractPlain, generatedAt }` or **503** if no eligible paper. Client uses stable feed item ids `hf-paper-{arxivId}` and caches per `slotKey` + `weekKey`.
   - `POST /api/ai/improve-answer` — `{ question, referenceAnswer, category? }`. Default prompt targets system-style answers; **`category: "Probability"`** uses a probability/statistics prompt and asks for LaTeX math (`$...$`, `$$...$$`). The reader passes category from the daily question card and renders math with KaTeX after Markdown.
   - `POST /api/ai/paper-deep-read` — **Paper (default):** `{ title?, abstractPlain, summary?, link? }`. **Blog:** `{ contentMode: "blog", articleUrl, abstractPlain?, title?, summary? }` — `abstractPlain` may be a client-cached excerpt (≥100 chars); otherwise the server fetches HTML from `articleUrl` (allowlisted hosts). Returns `{ deepReadMarkdown, nextStepsMarkdown, model? }`. Blog prompts use engineering-post sections; both modes avoid invented citations in next steps.
   - `POST /api/ai/paper-assist` — discriminated by **`action`**; add **`contentMode?: "blog"`** and **`articleUrl`** (required for blog) with the same **abstract / excerpt** rules as `paper-deep-read`:
@@ -245,3 +269,19 @@ No other environment variables are required for the current implementation.
 - `rss_hf_paper_cache_v1`: cached Daily HF Paper (slot key, ISO week, day key, paper id, item). Legacy `rss_dair_paper_cache_v1` is ignored unless migrated.
 - `rss_improved_answer_cache_v1`: improved-answer cache (12h TTL, max 50 entries).
 - `rss_paper_dive_cache_v1`: paper/blog deep-dive cache (7-day TTL, max 40 entries): deep read + next steps, preset answers, chat messages, optional `articleExcerptPlain` for blog items.
+- `rss_feed_item_votes_v1`: per-item like/dislike votes (max 3000 entries).
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|-------|-----------|
+| Frontend | React 18, TypeScript, Vite 5 |
+| Styling | Plain CSS with custom properties (design tokens), Inter font |
+| UI libraries | `sonner` (toasts), `marked` (Markdown), `DOMPurify` (sanitization), `KaTeX` (math) |
+| Backend | Vercel serverless functions (Node.js 18+) |
+| AI | Google Gemini API (gemini-3-flash-preview → gemini-2.5-flash → gemini-2.5-flash-lite fallback chain) |
+| RSS parsing | `rss-parser` |
+| Deployment | Vercel (Hobby plan compatible, ≤12 serverless functions) |
+| Data storage | Client-side `localStorage` only — no database, no auth |
