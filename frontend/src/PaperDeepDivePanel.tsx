@@ -94,6 +94,7 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "pa
   const [termEvidenceNote, setTermEvidenceNote] = useState<string | null>(null);
   const [termLoading, setTermLoading] = useState(false);
   const [termError, setTermError] = useState<string | null>(null);
+  const [capturedTerm, setCapturedTerm] = useState("");
 
   const [chatMessages, setChatMessages] = useState<PaperDiveChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -140,6 +141,7 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "pa
     setTermModel(null);
     setTermEvidenceNote(null);
     setTermError(null);
+    setCapturedTerm("");
     setChatEvidenceNote(null);
     setChatError(null);
     setChatInput("");
@@ -215,6 +217,17 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "pa
       cancelled = true;
     };
   }, [variant, item.id, item.link, abstractPlain]);
+
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const text = window.getSelection()?.toString().trim() ?? "";
+      if (text.length >= 2 && text.length <= 120) {
+        setCapturedTerm(text);
+      }
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, []);
 
   const deepHtml = deepReadMd ? renderMarkdownToHtml(deepReadMd) : "";
   const nextHtml = nextStepsMd ? renderMarkdownToHtml(nextStepsMd) : "";
@@ -323,8 +336,8 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "pa
   };
 
   const explainSelection = () => {
-    const sel = window.getSelection();
-    const text = sel?.toString().trim() ?? "";
+    const live = window.getSelection()?.toString().trim() ?? "";
+    const text = (live.length >= 2 && live.length <= 120) ? live : capturedTerm;
     if (text.length < 2 || text.length > 120) {
       setTermError(
         variant === "blog"
@@ -335,6 +348,7 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "pa
     }
     setTermError(null);
     setTermLoading(true);
+    setCapturedTerm("");
     const context = effectiveAbstract.slice(0, 2000);
     fetchPaperAssistTerm({
       ...baseParams(),
@@ -500,6 +514,19 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "pa
             ? "Select a phrase in the preview or summary above, then tap the button."
             : "Select a phrase in the article above, then tap the button."}
         </p>
+        {capturedTerm && !termLoading && (
+          <div className="reader-paper-dive-captured-term">
+            <span className="reader-paper-dive-captured-term-text">"{capturedTerm}"</span>
+            <button
+              type="button"
+              className="reader-paper-dive-captured-term-clear"
+              onClick={() => setCapturedTerm("")}
+              aria-label="Clear selection"
+            >
+              ×
+            </button>
+          </div>
+        )}
         <button
           type="button"
           className="reader-summarize-btn"
@@ -507,7 +534,7 @@ export function PaperDeepDivePanel({ item, abstractPlain, summary, variant = "pa
           disabled={termLoading}
           aria-busy={termLoading}
         >
-          {termLoading ? "Explaining…" : "Explain selection"}
+          {termLoading ? "Explaining…" : capturedTerm ? `Explain "${capturedTerm.length > 24 ? capturedTerm.slice(0, 22) + "…" : capturedTerm}"` : "Explain selection"}
         </button>
         {termError && (
           <p className="reader-summarize-error" role="alert">

@@ -84,6 +84,48 @@
   color: var(--text-secondary);
 }
 
+/* Captured selection chip */
+.reader-paper-dive-captured-term {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent);
+  font-size: var(--text-sm);
+  color: var(--accent);
+  max-width: 100%;
+  line-height: var(--leading-normal);
+}
+
+.reader-paper-dive-captured-term-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  min-width: 0;
+}
+
+.reader-paper-dive-captured-term-clear {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0 var(--space-1);
+  line-height: 1;
+  opacity: 0.7;
+  transition: opacity var(--transition-fast);
+}
+
+.reader-paper-dive-captured-term-clear:hover {
+  opacity: 1;
+}
+
 /* Chat section */
 .reader-paper-dive-chat-block {
   padding-top: var(--space-2);
