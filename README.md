@@ -13,7 +13,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
 - **Shared libraries**: Reusable server-side code lives in `/lib/*` (outside `/api/` so Vercel does not count them as separate serverless functions — Hobby plan limit is 12).
 - **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
-- **Refresh model**: Manual refresh only. Per-source failures are isolated and shown in UI, so one bad source does not block other sources. When a source fails but a cached version exists (e.g. Daily HF Paper, Macro Wrap), the cached content is served silently without an error banner.
+- **Refresh model**: Manual refresh only. All sources are fetched **in parallel** (`Promise.allSettled`) so total refresh time equals the slowest source (~3-8s) rather than the sum of all sources (~20-40s). Per-source failures are isolated and shown in UI, so one bad source does not block other sources. When a source fails but a cached version exists (e.g. Daily HF Paper, Macro Wrap), the cached content is served silently without an error banner.
 - **Special synthetic sources**:
   - Daily Macro Market Wrap: at most once per US/Eastern weekday, with cache fallback.
   - Daily Interview Question: deterministic per US/Eastern 12-hour slot (`AM` / `PM`) for up to ~2/day cadence.
@@ -27,8 +27,8 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - **Blog deep dive** (reader): for **Netflix Tech Blog** (`netflix-tech-blog` source) or links on **netflixtechblog.com** / **medium.com**, the reader can **Summarize** even when the RSS item has no body (article loaded by URL on the server). **Deep dive** uses `contentMode: blog` with article excerpts from `/api/article-text` (cached in `rss_paper_dive_cache_v1` as `articleExcerptPlain` when fetched). Paper mode takes precedence when an item is also arXiv-eligible. Markdown + KaTeX; same cache key as paper dive.
   - External-link return scroll restoration is handled explicitly in reader view.
 - **Comments behavior**:
-  - Reddit comments: JSON-first with RSS fallback.
-  - HN comments: tree-based fetch from official Firebase API.
+  - Reddit comments: JSON-first (3 endpoints, each with a **6-second `AbortController` timeout**) with RSS fallback. Worst-case JSON phase is ~18s before falling back, preventing indefinite hangs on unresponsive Reddit endpoints.
+  - HN comments: top-level threads fetched **in parallel** (`Promise.all`) from the official Firebase API; intra-thread child fetches remain sequential (depends on parent's `kids` array).
   - Both comment APIs are cached for up to 2 minutes (`Cache-Control: max-age=120`), and reader UX exposes refresh state.
 - **Deployment**: Single Vercel project serves frontend and API together; no separate infrastructure required. Shared library code lives in `/lib/` (not `/api/`) to stay within the Vercel Hobby plan's 12 serverless function limit.
 
@@ -54,7 +54,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
   - **Team Blind** (`teamblind.com`): not RSS—homepage HTML is scanned for `/post/` links, then each post URL is fetched to build title/description. Homepage anchor text is often short or empty in the server-rendered HTML while the post page still parses well, so there is **no minimum length** on that list anchor; previews must still meet the API's short-text threshold after per-post extraction.
 - **Error handling**:
   - API error responses include both `error` (human-readable) and `details` (debug info) fields. The frontend prefers `error` for display and falls back to `details`.
-  - arXiv metadata fetch includes retry logic (up to 2 retries with 1s/2s linear backoff) to handle transient API flakiness.
+  - arXiv metadata fetch includes retry logic (up to 2 retries with 1s/2s linear backoff, 10s per-attempt timeout) to handle transient API flakiness. Worst-case is ~33s (3 × 10s + backoff) instead of ~48s with the previous 15s timeout.
   - When cached content is available for a failing source, the cache is served silently without surfacing an error banner.
 - **Sanitization/rendering**:
   - HTML content is sanitized client-side before rendering.
@@ -96,7 +96,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
 │   ├── public/
 │   │   └── manifest.json         # PWA manifest for Add to Home Screen
 │   ├── src/
-│   │   ├── App.tsx               # App orchestration, source refresh pipeline, view switching
+│   │   ├── App.tsx               # App orchestration, parallel source refresh, view switching
 │   │   ├── ReaderView.tsx        # In-app reader, AI actions, comments, refresh UX
 │   │   ├── PaperDeepDivePanel.tsx # Deep dive: paper (HF + arXiv) or blog (Netflix / Medium)
 │   │   ├── paperUtils.ts         # isPaperDeepDiveEligible, isBlogDeepDiveEligible, abstract extraction

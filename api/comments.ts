@@ -260,14 +260,24 @@ function parseJsonThreads(data: unknown): CommentThread[] {
   return threads;
 }
 
+const REDDIT_JSON_TIMEOUT_MS = 6_000;
+
 async function tryFetchJson(
   url: string,
   headers: Record<string, string>
 ): Promise<CommentThread[]> {
-  const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  return parseJsonThreads(data);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REDDIT_JSON_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { headers, signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return parseJsonThreads(data);
+  } catch (err) {
+    clearTimeout(timeoutId);
+    throw err;
+  }
 }
 
 function buildJsonAttempts(

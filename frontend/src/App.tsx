@@ -168,51 +168,37 @@ export default function App() {
     }
     const shouldPinToTopAfterRefresh = window.scrollY < 140;
     setLoading(true);
-    const nextErrors: Record<string, string> = {};
-    const nextSummary = { updated: 0, cached: 0, skipped: 0, failed: 0 };
-    const results: { sourceId: string; sourceName: string; items: FeedItem[] }[] = [];
-    for (const src of sources) {
+    type SourceResult = {
+      sourceId: string;
+      sourceName: string;
+      items: FeedItem[];
+      status: "updated" | "cached" | "skipped" | "failed";
+      error?: string;
+    };
+
+    async function refreshSource(src: RssSource): Promise<SourceResult> {
+      const ok = (items: FeedItem[], status: "updated" | "cached" | "skipped"): SourceResult =>
+        ({ sourceId: src.id, sourceName: src.name, items, status });
+
       try {
         if (src.id === MACRO_WRAP_SOURCE_ID) {
           const macro = getMacroWrapCadenceContext();
-          if (!macro.isWeekday) {
-            nextSummary.skipped += 1;
-            continue;
-          }
+          if (!macro.isWeekday) return ok([], "skipped");
           const cached = loadMacroWrapCache();
           if (cached && cached.dayKey === macro.dayKey) {
-            results.push({
-              sourceId: src.id,
-              sourceName: src.name,
-              items: [{
-                id: cached.item.id,
-                title: cached.item.title,
-                link: cached.item.link,
-                publishedAt: cached.item.publishedAt,
-                description: cached.item.description,
-              }],
-            });
-            nextSummary.cached += 1;
-            continue;
+            return ok([{
+              id: cached.item.id, title: cached.item.title, link: cached.item.link,
+              publishedAt: cached.item.publishedAt, description: cached.item.description,
+            }], "cached");
           }
           if (!macro.canGenerate) {
             if (cached) {
-              results.push({
-                sourceId: src.id,
-                sourceName: src.name,
-                items: [{
-                  id: cached.item.id,
-                  title: cached.item.title,
-                  link: cached.item.link,
-                  publishedAt: cached.item.publishedAt,
-                  description: cached.item.description,
-                }],
-              });
-              nextSummary.cached += 1;
-            } else {
-              nextSummary.skipped += 1;
+              return ok([{
+                id: cached.item.id, title: cached.item.title, link: cached.item.link,
+                publishedAt: cached.item.publishedAt, description: cached.item.description,
+              }], "cached");
             }
-            continue;
+            return ok([], "skipped");
           }
           try {
             const wrapped = await fetchMacroWrap(macro.dayKey, macro.weekdayName);
@@ -223,160 +209,109 @@ export default function App() {
               publishedAt: wrapped.generatedAt,
               description: wrapped.content,
             };
-            saveMacroWrapCache({
-              dayKey: macro.dayKey,
-              item: { ...item, sourceName: src.name, sourceId: src.id },
-            });
-            results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
-            nextSummary.updated += 1;
-          } catch (err) {
+            saveMacroWrapCache({ dayKey: macro.dayKey, item: { ...item, sourceName: src.name, sourceId: src.id } });
+            return ok([item], "updated");
+          } catch {
             if (cached) {
-              results.push({
-                sourceId: src.id,
-                sourceName: src.name,
-                items: [{
-                  id: cached.item.id,
-                  title: `${cached.item.title} (cached)`,
-                  link: cached.item.link,
-                  publishedAt: cached.item.publishedAt,
-                  description: cached.item.description,
-                }],
-              });
-              nextSummary.cached += 1;
-              continue;
+              return ok([{
+                id: cached.item.id, title: `${cached.item.title} (cached)`, link: cached.item.link,
+                publishedAt: cached.item.publishedAt, description: cached.item.description,
+              }], "cached");
             }
-            throw err;
+            throw new Error("Macro wrap generation failed");
           }
-          continue;
         }
+
         if (src.id === DAILY_QUESTION_SOURCE_ID) {
           const day = getUsEasternDayContext();
           const cached = loadDailyQuestionCache();
           if (cached && cached.dayKey === day.slotKey) {
-            results.push({
-              sourceId: src.id,
-              sourceName: src.name,
-              items: [{
-                id: cached.item.id,
-                title: cached.item.title,
-                link: cached.item.link,
-                publishedAt: cached.item.publishedAt,
-                description: cached.item.description,
-              }],
-            });
-            nextSummary.cached += 1;
-            continue;
+            return ok([{
+              id: cached.item.id, title: cached.item.title, link: cached.item.link,
+              publishedAt: cached.item.publishedAt, description: cached.item.description,
+            }], "cached");
           }
-
           const history = loadDailyQuestionHistory();
           const q = await fetchDailyQuestion(day.slotKey, day.weekdayName, history);
           const description = [
             `<p><strong>Category:</strong> ${escapeHtml(q.category)}</p>`,
-            "<hr>",
-            "<h3>Question</h3>",
-            `<p>${escapeHtml(q.question)}</p>`,
-            "<hr>",
-            "<h3>Reference Answer</h3>",
-            `<p>${escapeHtml(q.referenceAnswer)}</p>`,
+            "<hr>", "<h3>Question</h3>", `<p>${escapeHtml(q.question)}</p>`,
+            "<hr>", "<h3>Reference Answer</h3>", `<p>${escapeHtml(q.referenceAnswer)}</p>`,
           ].join("\n");
           const item: FeedItem = {
-            id: `daily-question-${day.slotKey}`,
-            title: q.title,
+            id: `daily-question-${day.slotKey}`, title: q.title,
             link: `https://flow.local/daily-interview-question/${day.slotKey}`,
-            publishedAt: q.generatedAt,
-            description,
+            publishedAt: q.generatedAt, description,
           };
-          saveDailyQuestionCache({
-            dayKey: day.slotKey,
-            questionId: q.id,
-            item: { ...item, sourceName: src.name, sourceId: src.id },
-          });
+          saveDailyQuestionCache({ dayKey: day.slotKey, questionId: q.id, item: { ...item, sourceName: src.name, sourceId: src.id } });
           markDailyQuestionShown(q.id, q.generatedAt);
-          results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
-          nextSummary.updated += 1;
-          continue;
+          return ok([item], "updated");
         }
+
         if (src.id === HF_DAILY_PAPER_SOURCE_ID) {
           const day = getUsEasternDayContext();
           const weekKey = getIsoWeekKey();
           const paperCached = loadDailyPaperCache();
-          if (
-            paperCached &&
-            paperCached.slotKey === day.slotKey &&
-            paperCached.weekKey === weekKey
-          ) {
-            results.push({
-              sourceId: src.id,
-              sourceName: src.name,
-              items: [{
-                id: paperCached.item.id,
-                title: paperCached.item.title,
-                link: paperCached.item.link,
-                publishedAt: paperCached.item.publishedAt,
-                description: paperCached.item.description,
-              }],
-            });
-            nextSummary.cached += 1;
-            continue;
+          if (paperCached && paperCached.slotKey === day.slotKey && paperCached.weekKey === weekKey) {
+            return ok([{
+              id: paperCached.item.id, title: paperCached.item.title, link: paperCached.item.link,
+              publishedAt: paperCached.item.publishedAt, description: paperCached.item.description,
+            }], "cached");
           }
-
           try {
             const readPaperIds = loadReadHfPaperIds();
             const excludePaperIds = getHfPaperExcludeIdsForSiblingSlot(day, paperCached);
-            const paper = await fetchHfDailyPaper({
-              slotKey: day.slotKey,
-              weekKey,
-              readPaperIds,
-              excludePaperIds,
-            });
+            const paper = await fetchHfDailyPaper({ slotKey: day.slotKey, weekKey, readPaperIds, excludePaperIds });
             const description = [
               `<p><a href="${paper.arxivAbsUrl}" target="_blank" rel="noopener noreferrer">Open on arXiv</a></p>`,
-              "<hr>",
-              `<p>${escapeHtml(paper.abstractPlain)}</p>`,
+              "<hr>", `<p>${escapeHtml(paper.abstractPlain)}</p>`,
             ].join("\n");
             const stableId = `hf-paper-${paper.arxivId}`;
             const item: FeedItem = {
-              id: stableId,
-              title: paper.title,
-              link: paper.arxivAbsUrl,
-              publishedAt: paper.generatedAt,
-              description,
+              id: stableId, title: paper.title, link: paper.arxivAbsUrl,
+              publishedAt: paper.generatedAt, description,
             };
             saveDailyPaperCache({
-              slotKey: day.slotKey,
-              weekKey,
-              dayKey: day.dayKey,
-              paperId: paper.arxivId,
+              slotKey: day.slotKey, weekKey, dayKey: day.dayKey, paperId: paper.arxivId,
               item: { ...item, sourceName: src.name, sourceId: src.id },
             });
-            results.push({ sourceId: src.id, sourceName: src.name, items: [item] });
-            nextSummary.updated += 1;
+            return ok([item], "updated");
           } catch (hfErr) {
             if (paperCached) {
-              results.push({
-                sourceId: src.id,
-                sourceName: src.name,
-                items: [{
-                  id: paperCached.item.id,
-                  title: `${paperCached.item.title} (cached)`,
-                  link: paperCached.item.link,
-                  publishedAt: paperCached.item.publishedAt,
-                  description: paperCached.item.description,
-                }],
-              });
-              nextSummary.cached += 1;
-              continue;
+              return ok([{
+                id: paperCached.item.id, title: `${paperCached.item.title} (cached)`, link: paperCached.item.link,
+                publishedAt: paperCached.item.publishedAt, description: paperCached.item.description,
+              }], "cached");
             }
             throw hfErr;
           }
-          continue;
         }
+
         const data = await fetchFeed(src.url);
-        results.push({ sourceId: src.id, sourceName: src.name, items: data.items });
-        nextSummary.updated += 1;
+        return ok(data.items, "updated");
       } catch (err) {
-        nextErrors[src.id] = err instanceof Error ? err.message : "Fetch failed";
-        nextSummary.failed += 1;
+        return {
+          sourceId: src.id, sourceName: src.name, items: [],
+          status: "failed", error: err instanceof Error ? err.message : "Fetch failed",
+        };
+      }
+    }
+
+    const settled = await Promise.allSettled(sources.map((src) => refreshSource(src)));
+
+    const nextErrors: Record<string, string> = {};
+    const nextSummary = { updated: 0, cached: 0, skipped: 0, failed: 0 };
+    const results: { sourceId: string; sourceName: string; items: FeedItem[] }[] = [];
+    for (const outcome of settled) {
+      const r = outcome.status === "fulfilled"
+        ? outcome.value
+        : { sourceId: "", sourceName: "", items: [] as FeedItem[], status: "failed" as const, error: "Unexpected error" };
+      nextSummary[r.status] += 1;
+      if (r.status === "failed" && r.error) {
+        nextErrors[r.sourceId] = r.error;
+      }
+      if (r.items.length > 0) {
+        results.push({ sourceId: r.sourceId, sourceName: r.sourceName, items: r.items });
       }
     }
     const merged = mergeAndSort(results, hiddenIds);

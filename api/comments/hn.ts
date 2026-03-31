@@ -97,19 +97,16 @@ export async function GET(request: Request): Promise<Response> {
     }
     const kidIds = Array.isArray(story.kids) ? story.kids : [];
     const topLevelIds = kidIds.slice(0, TOP_THREADS);
-    const threads: CommentThread[] = [];
-    const seen = new Set<number>();
 
-    for (const kidId of topLevelIds) {
-      const comments = await collectThread(
-        kidId,
-        0,
-        MAX_COMMENTS_PER_THREAD,
-        MAX_DEPTH,
-        seen
-      );
-      if (comments.length > 0) threads.push({ comments });
-    }
+    const threadResults = await Promise.all(
+      topLevelIds.map((kidId) => {
+        const threadSeen = new Set<number>();
+        return collectThread(kidId, 0, MAX_COMMENTS_PER_THREAD, MAX_DEPTH, threadSeen);
+      })
+    );
+    const threads: CommentThread[] = threadResults
+      .filter((comments) => comments.length > 0)
+      .map((comments) => ({ comments }));
 
     return new Response(JSON.stringify({ threads }), {
       status: 200,

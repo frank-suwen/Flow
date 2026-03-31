@@ -6,7 +6,7 @@
 declare const process: { env: Record<string, string | undefined> };
 
 const HF_FETCH_TIMEOUT_MS = 20_000;
-const ARXIV_FETCH_TIMEOUT_MS = 15_000;
+const ARXIV_FETCH_TIMEOUT_MS = 10_000;
 
 const WEEK_KEY_RE = /^\d{4}-W\d{2}$/;
 
