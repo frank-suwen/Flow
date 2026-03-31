@@ -425,6 +425,9 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
         <h1 className="reader-title">{item.title}</h1>
         <div className="reader-meta">
           <span>{item.sourceName}</span>
+          {item.readMinutes != null && item.readMinutes > 0 && (
+            <span>{item.readMinutes} min read</span>
+          )}
           <time dateTime={item.publishedAt} title={formatAbsolute(item.publishedAt)}>
             {relativeTime(item.publishedAt)} · {formatAbsolute(item.publishedAt)}
           </time>
