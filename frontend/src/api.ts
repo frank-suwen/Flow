@@ -91,6 +91,29 @@ export async function fetchSummarizeComment(
   return res.json() as Promise<SummarizeResponse>;
 }
 
+export type EvaluateResponse = {
+  evaluation: string;
+  model?: string;
+};
+
+export async function fetchEvaluate(
+  title: string,
+  content: string,
+  sourceType?: string
+): Promise<EvaluateResponse> {
+  const endpoint = `${getApiBase()}/api/ai/summarize`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, content, scope: "evaluate", sourceType: sourceType ?? "" }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<EvaluateResponse>;
+}
+
 export async function fetchExplain(title: string, summary: string): Promise<ExplainResponse> {
   const endpoint = `${getApiBase()}/api/ai/explain`;
   const res = await fetch(endpoint, {

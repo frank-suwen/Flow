@@ -9,6 +9,7 @@ import type { MergedItem } from "./App";
 import { formatAbsolute, relativeTime } from "./App";
 import {
   fetchComments,
+  fetchEvaluate,
   fetchExplain,
   fetchHnComments,
   fetchImprovedAnswer,
@@ -202,6 +203,10 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
   const [explanationModel, setExplanationModel] = useState<string | null>(null);
   const [explanationLoading, setExplanationLoading] = useState(false);
   const [explanationError, setExplanationError] = useState<string | null>(null);
+  const [evaluation, setEvaluation] = useState<string | null>(null);
+  const [evaluationModel, setEvaluationModel] = useState<string | null>(null);
+  const [evaluationLoading, setEvaluationLoading] = useState(false);
+  const [evaluationError, setEvaluationError] = useState<string | null>(null);
   const [dailyAnswerVisible, setDailyAnswerVisible] = useState(false);
   const [improvedAnswer, setImprovedAnswer] = useState<string | null>(null);
   const [improvedAnswerModel, setImprovedAnswerModel] = useState<string | null>(null);
@@ -241,6 +246,10 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
     setExplanationModel(null);
     setExplanationLoading(false);
     setExplanationError(null);
+    setEvaluation(null);
+    setEvaluationModel(null);
+    setEvaluationLoading(false);
+    setEvaluationError(null);
     setDailyAnswerVisible(false);
     setImprovedAnswer(null);
     setImprovedAnswerModel(null);
@@ -398,6 +407,18 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
     improvedAnswer && improvedAnswerVisible && !improvedLoading
       ? renderMarkdownToHtml(improvedAnswer)
       : "";
+  const evaluationHtml =
+    evaluation && !evaluationLoading
+      ? renderMarkdownToHtml(evaluation)
+      : "";
+
+  const evaluateSourceType = useMemo(() => {
+    if (isReddit) return "reddit";
+    if (isHackerNews) return "hackernews";
+    if (paperDeepDiveEligible) return "paper";
+    if (blogDeepDiveEligible) return "blog";
+    return "";
+  }, [isReddit, isHackerNews, paperDeepDiveEligible, blogDeepDiveEligible]);
 
   useLayoutEffect(() => {
     if (!improvedAnswer || !improvedAnswerVisible || improvedLoading || !improvedAnswerHtml) return;
@@ -525,37 +546,68 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="reader-summarize-btn"
-                  onClick={() => {
-                    setSummaryError(null);
-                    setSummary(null);
-                    setSummaryModel(null);
-                    setExplanation(null);
-                    setExplanationModel(null);
-                    setExplanationError(null);
-                    setExplanationLoading(false);
-                    setSummaryLoading(true);
-                    fetchSummarize(item.title, rawDescription, item.link)
-                      .then((res) => {
-                        setSummary(res.summary);
-                        setSummaryModel(res.model ?? null);
-                        setSummaryLoading(false);
-                      })
-                      .catch((err) => {
-                        setSummaryError(err instanceof Error ? err.message : "Could not summarize");
-                        setSummaryLoading(false);
-                      });
-                  }}
-                  disabled={summaryLoading}
-                  aria-busy={summaryLoading}
-                >
-                  {summaryLoading ? "Summarizing…" : "Summarize"}
-                </button>
+                <div className="reader-action-row">
+                  <button
+                    type="button"
+                    className="reader-summarize-btn"
+                    onClick={() => {
+                      setSummaryError(null);
+                      setSummary(null);
+                      setSummaryModel(null);
+                      setExplanation(null);
+                      setExplanationModel(null);
+                      setExplanationError(null);
+                      setExplanationLoading(false);
+                      setSummaryLoading(true);
+                      fetchSummarize(item.title, rawDescription, item.link)
+                        .then((res) => {
+                          setSummary(res.summary);
+                          setSummaryModel(res.model ?? null);
+                          setSummaryLoading(false);
+                        })
+                        .catch((err) => {
+                          setSummaryError(err instanceof Error ? err.message : "Could not summarize");
+                          setSummaryLoading(false);
+                        });
+                    }}
+                    disabled={summaryLoading}
+                    aria-busy={summaryLoading}
+                  >
+                    {summaryLoading ? "Summarizing…" : "Summarize"}
+                  </button>
+                  <button
+                    type="button"
+                    className="reader-summarize-btn"
+                    onClick={() => {
+                      setEvaluationError(null);
+                      setEvaluation(null);
+                      setEvaluationModel(null);
+                      setEvaluationLoading(true);
+                      fetchEvaluate(item.title, rawDescription, evaluateSourceType)
+                        .then((res) => {
+                          setEvaluation(res.evaluation);
+                          setEvaluationModel(res.model ?? null);
+                          setEvaluationLoading(false);
+                        })
+                        .catch((err) => {
+                          setEvaluationError(err instanceof Error ? err.message : "Could not evaluate");
+                          setEvaluationLoading(false);
+                        });
+                    }}
+                    disabled={evaluationLoading}
+                    aria-busy={evaluationLoading}
+                  >
+                    {evaluationLoading ? "Evaluating…" : "Evaluate"}
+                  </button>
+                </div>
                 {summaryError && (
                   <p className="reader-summarize-error" role="alert">
                     {summaryError}
+                  </p>
+                )}
+                {evaluationError && (
+                  <p className="reader-summarize-error" role="alert">
+                    {evaluationError}
                   </p>
                 )}
                 {summary && !summaryLoading && (
@@ -608,43 +660,86 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
                     )}
                   </>
                 )}
+                {evaluation && !evaluationLoading && (
+                  <div className="reader-summary" aria-label="AI evaluation">
+                    <h3 className="reader-summary-title">Evaluation</h3>
+                    {evaluationModel && (
+                      <p className="reader-summary-model">Generated by {evaluationModel}</p>
+                    )}
+                    <div
+                      className="reader-summary-rich"
+                      dangerouslySetInnerHTML={{ __html: evaluationHtml }}
+                    />
+                  </div>
+                )}
               </>
             )}
           </div>
         )}
         {!hasContent && blogDeepDiveEligible && (
           <div className="reader-summarize-wrap">
-            <button
-              type="button"
-              className="reader-summarize-btn"
-              onClick={() => {
-                setSummaryError(null);
-                setSummary(null);
-                setSummaryModel(null);
-                setExplanation(null);
-                setExplanationModel(null);
-                setExplanationError(null);
-                setExplanationLoading(false);
-                setSummaryLoading(true);
-                fetchSummarize(item.title, rawDescription, item.link)
-                  .then((res) => {
-                    setSummary(res.summary);
-                    setSummaryModel(res.model ?? null);
-                    setSummaryLoading(false);
-                  })
-                  .catch((err) => {
-                    setSummaryError(err instanceof Error ? err.message : "Could not summarize");
-                    setSummaryLoading(false);
-                  });
-              }}
-              disabled={summaryLoading}
-              aria-busy={summaryLoading}
-            >
-              {summaryLoading ? "Summarizing…" : "Summarize"}
-            </button>
+            <div className="reader-action-row">
+              <button
+                type="button"
+                className="reader-summarize-btn"
+                onClick={() => {
+                  setSummaryError(null);
+                  setSummary(null);
+                  setSummaryModel(null);
+                  setExplanation(null);
+                  setExplanationModel(null);
+                  setExplanationError(null);
+                  setExplanationLoading(false);
+                  setSummaryLoading(true);
+                  fetchSummarize(item.title, rawDescription, item.link)
+                    .then((res) => {
+                      setSummary(res.summary);
+                      setSummaryModel(res.model ?? null);
+                      setSummaryLoading(false);
+                    })
+                    .catch((err) => {
+                      setSummaryError(err instanceof Error ? err.message : "Could not summarize");
+                      setSummaryLoading(false);
+                    });
+                }}
+                disabled={summaryLoading}
+                aria-busy={summaryLoading}
+              >
+                {summaryLoading ? "Summarizing…" : "Summarize"}
+              </button>
+              <button
+                type="button"
+                className="reader-summarize-btn"
+                onClick={() => {
+                  setEvaluationError(null);
+                  setEvaluation(null);
+                  setEvaluationModel(null);
+                  setEvaluationLoading(true);
+                  fetchEvaluate(item.title, rawDescription, evaluateSourceType)
+                    .then((res) => {
+                      setEvaluation(res.evaluation);
+                      setEvaluationModel(res.model ?? null);
+                      setEvaluationLoading(false);
+                    })
+                    .catch((err) => {
+                      setEvaluationError(err instanceof Error ? err.message : "Could not evaluate");
+                      setEvaluationLoading(false);
+                    });
+                }}
+                disabled={evaluationLoading}
+                aria-busy={evaluationLoading}
+              >
+                {evaluationLoading ? "Evaluating…" : "Evaluate"}
+              </button>
+            </div>
             {summaryError && (
               <p className="reader-summarize-error" role="alert">
                 {summaryError}
+              </p>
+            )}
+            {evaluationError && (
+              <p className="reader-summarize-error" role="alert">
+                {evaluationError}
               </p>
             )}
             {summary && !summaryLoading && (
@@ -696,6 +791,18 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
                   </div>
                 )}
               </>
+            )}
+            {evaluation && !evaluationLoading && (
+              <div className="reader-summary" aria-label="AI evaluation">
+                <h3 className="reader-summary-title">Evaluation</h3>
+                {evaluationModel && (
+                  <p className="reader-summary-model">Generated by {evaluationModel}</p>
+                )}
+                <div
+                  className="reader-summary-rich"
+                  dangerouslySetInnerHTML={{ __html: evaluationHtml }}
+                />
+              </div>
             )}
           </div>
         )}

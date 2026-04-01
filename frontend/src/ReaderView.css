@@ -260,8 +260,15 @@
 
 .reader-summarize-wrap > .reader-content,
 .reader-summarize-wrap > .reader-summarize-error,
-.reader-summarize-wrap > .reader-summary {
+.reader-summarize-wrap > .reader-summary,
+.reader-summarize-wrap > .reader-action-row {
   width: 100%;
+}
+
+.reader-action-row {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
 }
 
 .reader-summarize-btn {

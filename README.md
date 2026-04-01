@@ -20,7 +20,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - **Daily HF Paper**: one pick per **same** US/Eastern 12-hour slot (`AM` / `PM`) as the interview question. The server loads [Hugging Face weekly papers](https://huggingface.co/papers) (`/papers/week/YYYY-Www`) in **page order**, skips papers already **opened in the reader** (`hf-paper-{id}` in read stats) and skips the sibling slot's paper for the same calendar day; title/abstract from the **arXiv API** (with up to 2 retries and linear backoff on transient failures); `link` is `arxiv.org/abs/...`. If nothing in the current week qualifies, the API returns an error (no older-week fallback). Read IDs expire with the same TTL as other seen items (~30 days).
 - **Engineering blog sources** (e.g. Netflix Tech Blog): fetched as regular RSS but displayed through a **single-slot reservation** system. At most one blog item appears per refresh (the newest post across all blog sources). Only explicitly **deleted** (hidden) blog posts are excluded — read-but-not-deleted posts remain eligible and reappear until the user removes them. New blog sources (e.g. Uber, OpenAI) can be added by registering their source ID in `BLOG_SOURCE_IDS`.
 - **Reader behavior**:
-  - AI summary for regular items.
+  - AI summary and **Evaluate** for regular items. Evaluate provides a structured critical assessment (strengths, weaknesses, bias, bottom line) with prompts tailored to the content type (Reddit, HN, paper, blog).
   - Daily question reader supports `Show reference answer` and `Generate better answer`.
   - Improved answers are generated as Markdown, sanitized, and cached locally (12h TTL, max 50 entries).
   - **Paper deep dive** (reader): for **Daily HF Paper** items or any feed item whose link is an **arXiv abstract** (`arxiv.org/abs/...`), the reader shows **Deep dive** (`contentMode: paper`) — structured analysis + next steps (`paper-deep-read`), presets, term-in-context, and chat (`paper-assist`). Uses title + feed abstract (and optional AI summary).
@@ -239,7 +239,7 @@ No other environment variables are required for the current implementation.
 - **Article text (blog deep dive / grounding)**
   - `GET /api/article-text?url=<encoded_https_url>` or `POST /api/article-text` with body `{ url }`. Returns `{ text }` for **netflixtechblog.com** and **medium.com** hosts only (**403** otherwise). Uses browser-like `User-Agent` when fetching HTML.
 - **AI features**
-  - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" }`; `scope: "comment"` summarizes a single comment (no URL fetch). In-reader **Summarize comment** on long Reddit/HN comments.
+  - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" | "evaluate", sourceType? }`; `scope: "comment"` summarizes a single comment (no URL fetch); `scope: "evaluate"` returns a structured critical evaluation (Key Strengths, Weaknesses & Red Flags, Perspective & Bias, Bottom Line) with content-type-aware prompts for Reddit, HN, papers, and blogs. In-reader **Summarize comment** on long Reddit/HN comments.
   - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear "output limit" message instead of a half sentence.
   - `POST /api/ai/macro-wrap`
   - `POST /api/ai/daily-question`

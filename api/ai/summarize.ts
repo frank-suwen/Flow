@@ -1,9 +1,10 @@
 // FILE: api/ai/summarize.ts
 // POST /api/ai/summarize
-// Body: { title?: string, content?: string, url?: string, scope?: "comment" }
+// Body: { title?: string, content?: string, url?: string, scope?: "comment" | "evaluate", sourceType?: string }
 // scope "comment": summarize comment text only; url is ignored (no article fetch).
+// scope "evaluate": critical evaluation of content quality (strengths, weaknesses, red flags).
 // When content is empty or metadata-only (e.g. HN "Article URL: ...") and url is provided, fetches the article and summarizes it.
-// Returns: { summary: string }
+// Returns: { summary: string } (or { evaluation: string } for scope "evaluate")
 
 import { GEMINI_BASE, GEMINI_MODELS } from "../../lib/models";
 import { fetchArticlePlainText, stripHtmlForArticle } from "../../lib/articlePlainText";
@@ -57,6 +58,34 @@ function looksLikeTemporaryServiceError(status: number, details: string): boolea
   );
 }
 
+function buildEvaluatePrompt(title: string, content: string, sourceType: string): string {
+  const truncated = content.slice(0, 30000);
+  let contextHint = "";
+  if (sourceType === "reddit") {
+    contextHint = "This is a Reddit post/discussion. Consider: argument quality, whether claims are backed by evidence or anecdotal, consensus vs. outlier opinions, and potential biases.";
+  } else if (sourceType === "hackernews") {
+    contextHint = "This is a Hacker News post. Consider: technical accuracy, whether the content is substantive or surface-level, and the strength of any technical claims made.";
+  } else if (sourceType === "paper") {
+    contextHint = "This is a research paper abstract. Consider: methodology soundness, strength of claims relative to evidence, limitations acknowledged or missing, and reproducibility concerns.";
+  } else if (sourceType === "blog") {
+    contextHint = "This is a technical blog post. Consider: technical depth and accuracy, whether conclusions are well-supported, production readiness of any advice given, and what context or caveats might be missing.";
+  }
+
+  return [
+    "You are a critical reader providing an objective evaluation of the following content. Be fair, concise, and constructive. Use this exact structure with markdown headers:",
+    "## Key Strengths\n2-3 bullet points on what is solid, valuable, or well-argued.",
+    "## Weaknesses & Red Flags\n2-3 bullet points on logical gaps, unsupported claims, missing context, or misleading framing. Say \"None identified\" if the content is sound.",
+    "## Perspective & Bias\nOne sentence on whose viewpoint is represented and what is left out.",
+    "## Bottom Line\nOne sentence verdict: is this worth reading carefully, skimming, or treating with skepticism?",
+    "Do not add any introduction or preamble — start directly with ## Key Strengths.",
+    contextHint,
+    title ? `Title: ${title}` : "",
+    truncated ? `Content:\n${truncated}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -67,9 +96,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    let body: { title?: string; content?: string; url?: string; scope?: string };
+    let body: { title?: string; content?: string; url?: string; scope?: string; sourceType?: string };
     try {
-      body = (await request.json()) as { title?: string; content?: string; url?: string; scope?: string };
+      body = (await request.json()) as typeof body;
     } catch {
       return new Response(
         JSON.stringify({ error: "Invalid JSON body" }),
@@ -80,8 +109,10 @@ export async function POST(request: Request): Promise<Response> {
     const title = typeof body.title === "string" ? body.title.trim() : "";
     let rawContent = typeof body.content === "string" ? body.content : "";
     const isCommentScope = body.scope === "comment";
+    const isEvaluateScope = body.scope === "evaluate";
+    const sourceType = typeof body.sourceType === "string" ? body.sourceType.trim() : "";
     let articleUrl = typeof body.url === "string" ? body.url.trim() : "";
-    if (isCommentScope) articleUrl = "";
+    if (isCommentScope || isEvaluateScope) articleUrl = "";
     try {
       if (articleUrl) {
         const u = new URL(articleUrl);
@@ -107,8 +138,9 @@ export async function POST(request: Request): Promise<Response> {
     const content = stripHtmlForArticle(rawContent).trim();
 
     if (!content && !title) {
+      const label = isEvaluateScope ? "evaluate" : "summarize";
       return new Response(
-        JSON.stringify({ error: "Nothing to summarize (provide title, content, or url)" }),
+        JSON.stringify({ error: `Nothing to ${label} (provide title, content, or url)` }),
         { status: 400, headers: { "Content-Type": "application/json" } }
       );
     }
@@ -120,21 +152,26 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const prompt = isCommentScope
-      ? [
-          "Summarize the following single comment in 2–4 clear, concise sentences. Stay faithful to the comment only—do not invent facts or opinions not stated in the text. Do not add intros like \"Here is a summary\"—just the summary.",
-          title ? `Post title (context only): ${title}` : "",
-          `Comment:\n${content.slice(0, 15000)}`,
-        ]
-          .filter(Boolean)
-          .join("\n\n")
-      : [
-          "Summarize the following in 2–4 clear, concise sentences. Do not add intros like \"Here is a summary\"—just the summary.",
-          title ? `Title: ${title}` : "",
-          content ? `Content:\n${content.slice(0, 30000)}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n\n");
+    let prompt: string;
+    if (isEvaluateScope) {
+      prompt = buildEvaluatePrompt(title, content, sourceType);
+    } else if (isCommentScope) {
+      prompt = [
+        "Summarize the following single comment in 2–4 clear, concise sentences. Stay faithful to the comment only—do not invent facts or opinions not stated in the text. Do not add intros like \"Here is a summary\"—just the summary.",
+        title ? `Post title (context only): ${title}` : "",
+        `Comment:\n${content.slice(0, 15000)}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    } else {
+      prompt = [
+        "Summarize the following in 2–4 clear, concise sentences. Do not add intros like \"Here is a summary\"—just the summary.",
+        title ? `Title: ${title}` : "",
+        content ? `Content:\n${content.slice(0, 30000)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    }
 
     const errors: string[] = [];
     for (const model of GEMINI_MODELS) {
@@ -144,7 +181,7 @@ export async function POST(request: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 1024, temperature: 0.3 },
+          generationConfig: { maxOutputTokens: isEvaluateScope ? 2048 : 1024, temperature: 0.3 },
         }),
       });
 
@@ -180,7 +217,8 @@ export async function POST(request: Request): Promise<Response> {
         continue;
       }
 
-      return new Response(JSON.stringify({ summary: text, model }), {
+      const resultKey = isEvaluateScope ? "evaluation" : "summary";
+      return new Response(JSON.stringify({ [resultKey]: text, model }), {
         status: 200,
         headers: {
           "Content-Type": "application/json",
@@ -199,7 +237,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return new Response(
-      JSON.stringify({ error: "Summarize failed", details: message }),
+      JSON.stringify({ error: isEvaluateScope ? "Evaluation failed" : "Summarize failed", details: message }),
       { status: 502, headers: { "Content-Type": "application/json" } }
     );
   }
