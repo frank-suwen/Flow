@@ -575,8 +575,8 @@ function countPlaceholderDollarTokens(text: string): number {
 
 function cleanBlindEmbeddedText(text: string): string {
   return text
-    // Strip placeholder-like "$token" artifacts, but keep real money values like "$260k".
-    .replace(/\$+\d+[a-z][a-z0-9_]*/gi, " ")
+    // Strip placeholder-like "$token" artifacts, but keep real money values like "$260k", "$716B".
+    .replace(/\$+\d+[a-z][a-z0-9_]*/gi, (token) => (isLikelyMoneyToken(token) ? token : " "))
     .replace(/\$+[a-z_][a-z0-9_]*/gi, " ")
     .replace(/\$+[a-z0-9_]+/gi, (token) => (isLikelyMoneyToken(token) ? token : " "))
     .replace(/\$+\d+\b/g, (token) => (isLikelyMoneyToken(token) ? token : " "))
