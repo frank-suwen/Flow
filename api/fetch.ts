@@ -284,6 +284,7 @@ const BLIND_DEEP_FETCH_MAX = 40;
 const BLIND_OUTPUT_MAX = 25;
 const BLIND_DEEP_FETCH_CONCURRENCY = 5;
 const BLIND_MIN_PREVIEW_CHARS = 35;
+const BLIND_MIN_SHORT_BODY_CHARS = 10;
 const BLIND_PREVIEW_MAX_CHARS = 5000;
 
 /** Set `DEBUG_BLIND=1` (or `true` / `yes`) to log Blind fetch diagnostics to stderr (terminal / Vercel function logs). Off by default. */
@@ -682,13 +683,17 @@ function buildBlindPreviewCandidates(html: string): { bodyCandidate: string; emb
 
   const embeddedCandidate = embeddedUsable ? embedded : "";
   const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
-  return { bodyCandidate, embeddedCandidate, metaCandidate: "" };
+  const meta = blindMetaDescription(html) ?? "";
+  const metaCandidate = meta.length >= BLIND_MIN_SHORT_BODY_CHARS ? meta : "";
+  return { bodyCandidate, embeddedCandidate, metaCandidate };
 }
 
 function buildBlindPreviewCandidatesNoEmbedded(html: string): { bodyCandidate: string; embeddedCandidate: string; metaCandidate: string } {
   const body = blindBodyPreview(html).trim();
   const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
-  return { bodyCandidate, embeddedCandidate: "", metaCandidate: "" };
+  const meta = blindMetaDescription(html) ?? "";
+  const metaCandidate = meta.length >= BLIND_MIN_SHORT_BODY_CHARS ? meta : "";
+  return { bodyCandidate, embeddedCandidate: "", metaCandidate };
 }
 
 function countBlindSocialTokens(text: string): number {
@@ -956,8 +961,9 @@ function cutBlindHtmlBeforeComments(html: string): string {
   }
 
   let cutAt = html.length;
-  // Conservative threshold: only cut if there is already substantial pre-marker content.
-  if (strippedCut < noScriptStyle.length && strippedCut > 700) {
+  // Cut when a marker is found and there is at least some pre-marker HTML.
+  // Previously 700; lowered to 100 so short-body posts still get comments truncated.
+  if (strippedCut < noScriptStyle.length && strippedCut > 100) {
     const anchorStart = Math.max(0, strippedCut - 220);
     const anchorText = noScriptStyle
       .slice(anchorStart, strippedCut)
@@ -1010,6 +1016,21 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
     let text = mergeBlindCandidates(candidates);
     if (!text) text = (primaryText || bodyCandidate || embeddedCandidate || metaCandidate).trim();
     text = stripBlindCommentSection(text);
+
+    // Short-post safety: if meta description is short and the extracted text is
+    // much longer without containing the meta text, the extraction likely picked
+    // up comments instead of the actual post body.  Fall back to meta.
+    if (
+      metaCandidate &&
+      metaCandidate.length < BLIND_MIN_PREVIEW_CHARS * 4 &&
+      text.length > metaCandidate.length * 3 &&
+      !text.toLowerCase().includes(metaCandidate.toLowerCase().slice(0, Math.min(30, metaCandidate.length)))
+    ) {
+      blindDebug(
+        `postPreview meta_rescue path=${pathLog} metaLen=${metaCandidate.length} textLen=${text.length}`
+      );
+      text = metaCandidate;
+    }
 
     if (looksBlindLinkDominatedPreview(text)) {
       const rescue = buildBlindPreviewCandidatesNoEmbedded(htmlRaw);
@@ -1071,10 +1092,15 @@ async function fetchBlindPostPreview(link: string): Promise<{ preview: string; t
       }
     }
 
-    // Blind public snippets are often short; keep a lower threshold so valid posts are not over-filtered.
-    if (text.length < BLIND_MIN_PREVIEW_CHARS) {
+    // When the text comes from meta rescue it can be legitimately short;
+    // use the lower threshold so valid short posts are not over-filtered.
+    const minChars =
+      metaCandidate && text === metaCandidate
+        ? BLIND_MIN_SHORT_BODY_CHARS
+        : BLIND_MIN_PREVIEW_CHARS;
+    if (text.length < minChars) {
       blindDebug(
-        `postPreview skip preview_too_short path=${pathLog} textLen=${text.length} min=${BLIND_MIN_PREVIEW_CHARS}`
+        `postPreview skip preview_too_short path=${pathLog} textLen=${text.length} min=${minChars}`
       );
       return null;
     }
