@@ -667,6 +667,27 @@ function shouldUseBlindRescuePreview(current: string, rescue: string): boolean {
   return false;
 }
 
+/**
+ * Blind og:description often appends the channel description after the post
+ * body (e.g. "Where the layoffs today?. Share layoff news, their stories…").
+ * When we have a short but real body that appears as a prefix of the meta
+ * text, trim the meta to just the body portion so channel metadata is dropped.
+ */
+function trimBlindMetaToBody(meta: string, body: string): string {
+  if (
+    !body ||
+    body.length < BLIND_MIN_SHORT_BODY_CHARS ||
+    body.length >= BLIND_MIN_PREVIEW_CHARS
+  )
+    return meta;
+  const bodyLc = body.toLowerCase();
+  const metaLc = meta.toLowerCase();
+  if (metaLc.startsWith(bodyLc) && meta.length > body.length * 1.5) {
+    return body;
+  }
+  return meta;
+}
+
 function buildBlindPreviewCandidates(html: string): { bodyCandidate: string; embeddedCandidate: string; metaCandidate: string } {
   const embeddedRaw = blindEmbeddedBody(html) ?? "";
   const embedded = cleanBlindEmbeddedText(embeddedRaw);
@@ -684,7 +705,8 @@ function buildBlindPreviewCandidates(html: string): { bodyCandidate: string; emb
   const embeddedCandidate = embeddedUsable ? embedded : "";
   const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
   const meta = blindMetaDescription(html) ?? "";
-  const metaCandidate = meta.length >= BLIND_MIN_SHORT_BODY_CHARS ? meta : "";
+  const trimmed = trimBlindMetaToBody(meta, body);
+  const metaCandidate = trimmed.length >= BLIND_MIN_SHORT_BODY_CHARS ? trimmed : "";
   return { bodyCandidate, embeddedCandidate, metaCandidate };
 }
 
@@ -692,7 +714,8 @@ function buildBlindPreviewCandidatesNoEmbedded(html: string): { bodyCandidate: s
   const body = blindBodyPreview(html).trim();
   const bodyCandidate = body.length >= BLIND_MIN_PREVIEW_CHARS ? body : "";
   const meta = blindMetaDescription(html) ?? "";
-  const metaCandidate = meta.length >= BLIND_MIN_SHORT_BODY_CHARS ? meta : "";
+  const trimmed = trimBlindMetaToBody(meta, body);
+  const metaCandidate = trimmed.length >= BLIND_MIN_SHORT_BODY_CHARS ? trimmed : "";
   return { bodyCandidate, embeddedCandidate: "", metaCandidate };
 }
 
