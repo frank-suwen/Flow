@@ -17,6 +17,7 @@ const PAPER_DIVE_CACHE_KEY = "rss_paper_dive_cache_v1";
 const PAPER_DIVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PAPER_DIVE_MAX_ENTRIES = 40;
 const PAPER_DIVE_MAX_CHAT_MESSAGES = 24;
+const THEME_KEY = "flow-theme";
 const FEED_ITEM_VOTES_KEY = "rss_feed_item_votes_v1";
 const FEED_ITEM_VOTES_MAX = 3000;
 const READ_ITEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -807,4 +808,22 @@ export function clearPaperDiveChat(itemId: string): void {
   const { chatMessages: _, ...rest } = prev;
   store[id] = { ...rest, cachedAt: new Date().toISOString() };
   savePaperDiveStore(store);
+}
+
+/* ===== Theme ===== */
+
+export type Theme = "light" | "dark";
+
+export function loadTheme(): Theme {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    if (v === "dark") return "dark";
+  } catch { /* ignore */ }
+  return "light";
+}
+
+export function saveTheme(theme: Theme): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch { /* ignore */ }
 }

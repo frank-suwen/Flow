@@ -33,7 +33,10 @@ import {
   type SourceReadStats,
   type RssSource,
   type FeedItemVoteRecord,
+  type Theme,
   HF_DAILY_PAPER_SOURCE_ID,
+  loadTheme,
+  saveTheme,
 } from "./storage";
 import { applySingleBlogSlot } from "./feedBlog";
 import { FeedList } from "./FeedList";
@@ -134,6 +137,17 @@ export default function App() {
   const [itemVoteMap, setItemVoteMap] = useState<Record<string, FeedItemVoteRecord>>(() =>
     loadFeedItemVoteMap()
   );
+  const [theme, setTheme] = useState<Theme>(() => loadTheme());
+
+  const onToggleTheme = useCallback(() => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    saveTheme(next);
+    document.documentElement.dataset.theme = next;
+    const metaEl = document.querySelector('meta[name="theme-color"]');
+    if (metaEl) metaEl.setAttribute("content", next === "dark" ? "#0f1117" : "#f8f9fa");
+  }, [theme]);
+
   const listScrollPositionRef = useRef(0);
   const lastViewedItemIdRef = useRef<string | null>(null);
   const readerExternalReturnPendingRef = useRef(false);
@@ -583,8 +597,10 @@ export default function App() {
       {!viewingItem && (
         <BottomNav
           activeTab={showSources ? "settings" : "feed"}
+          theme={theme}
           onFeed={() => setShowSources(false)}
           onSettings={() => setShowSources(true)}
+          onToggleTheme={onToggleTheme}
         />
       )}
         </>

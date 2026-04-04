@@ -6,7 +6,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 
 ## Architecture (high level)
 
-- **Frontend**: SPA built with Vite 5 + React 18 + TypeScript. Modern SaaS-style design system using plain CSS with custom properties (design tokens). Toast notifications via `sonner`. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
+- **Frontend**: SPA built with Vite 5 + React 18 + TypeScript. Modern SaaS-style design system using plain CSS with custom properties (design tokens). **Dark mode** with manual toggle (persisted to `localStorage`); inline `<script>` in `index.html` applies the saved theme before first paint to prevent flash. Toast notifications via `sonner`. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
 - **Backend**: Multiple Vercel serverless functions under `/api/*`:
   - `GET /api/fetch` for source ingestion/normalization
   - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`, `POST /api/ai/paper-deep-read`, `POST /api/ai/paper-assist`, `GET|POST /api/article-text` (allowlisted article HTML → plain text for blog deep dive)
@@ -38,7 +38,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
 
 - **Typography**: Inter font family with a scalable type system (12px–24px).
 - **Spacing**: Consistent 8px grid system via CSS custom properties (`--sp-1` through `--sp-12`).
-- **Colors**: Neutral-forward palette with warm accent (`--accent`), semantic danger/success tokens.
+- **Colors**: Neutral-forward palette with warm accent (`--accent`), semantic danger/success tokens. **Dark theme** via `[data-theme="dark"]` selector overriding all color tokens; toggled from the bottom nav bar.
 - **Components**: Standardized `.btn`, `.btn-primary`, `.btn-ghost`, `.btn-danger`, `.btn-icon`, `.input`, and `.card` utility classes.
 - **Loading states**: Skeleton placeholders with pulse animation for feed cards.
 - **Feedback**: Toast notifications (bottom-center) for actions like share, delete, and refresh cooldown.
@@ -270,6 +270,7 @@ No other environment variables are required for the current implementation.
 - `rss_improved_answer_cache_v1`: improved-answer cache (12h TTL, max 50 entries).
 - `rss_paper_dive_cache_v1`: paper/blog deep-dive cache (7-day TTL, max 40 entries): deep read + next steps, preset answers, chat messages, optional `articleExcerptPlain` for blog items.
 - `rss_feed_item_votes_v1`: per-item like/dislike votes (max 3000 entries).
+- `flow-theme`: dark mode preference (`"light"` or `"dark"`; defaults to light).
 
 ---
 

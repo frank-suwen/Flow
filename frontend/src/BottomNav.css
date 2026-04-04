@@ -10,7 +10,7 @@
   gap: var(--space-1);
   padding: var(--space-1) 0;
   padding-bottom: max(var(--space-1), var(--safe-area-bottom));
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--glass-bg);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);

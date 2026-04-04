@@ -12,6 +12,12 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     <title>Flow – RSS Reader</title>
+    <script>
+      // Apply saved theme before first paint to prevent flash
+      (function(){var t;try{t=localStorage.getItem("flow-theme")}catch(e){}
+      if(t==="dark"){document.documentElement.dataset.theme="dark";
+      document.querySelector('meta[name="theme-color"]').setAttribute("content","#0f1117")}})();
+    </script>
   </head>
   <body>
     <div id="root"></div>
