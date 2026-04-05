@@ -520,7 +520,7 @@ function blindEmbeddedBody(html: string): string | undefined {
       const raw = m[1] ?? "";
       if (!raw) continue;
       const parts: string[] = [];
-      const strRe = /\\"((?:\\\\.|[^"\\])*)\\"/g;
+      const strRe = /\\"((?:\\\\\\"|\\\\.|[^"\\])*)\\"/g;
       let sm: RegExpExecArray | null;
       while ((sm = strRe.exec(raw)) !== null) {
         const token = sm[1] ?? "";
@@ -531,11 +531,11 @@ function blindEmbeddedBody(html: string): string | undefined {
         }
       }
       let text = parts.join("");
-      // Blind payload often contains escaped \\n sequences; convert them into real newlines.
       text = text
         .replace(/\\n/g, "\n")
         .replace(/\\r/g, "\n")
         .replace(/\\t/g, " ")
+        .replace(/\\"/g, '"')
         .replace(/\r/g, "\n")
         .replace(/[ \t]+\n/g, "\n")
         .replace(/\n[ \t]+/g, "\n")
@@ -553,6 +553,41 @@ function blindEmbeddedBody(html: string): string | undefined {
     }
     if (chunks.length >= 24) break;
   }
+  // Pass 2: capture children stored as a single string (non-linkify paragraphs).
+  // RSC data includes <script> content and tree metadata as children strings too,
+  // so we filter out anything that looks like code or framework plumbing.
+  const childStrRe = /\\"children\\":\\"((?:\\\\\\"|\\\\.|[^"\\])+)\\"/g;
+  let csm: RegExpExecArray | null;
+  while ((csm = childStrRe.exec(html)) !== null) {
+    if (chunks.length >= 24) break;
+    const raw = csm[1] ?? "";
+    if (!raw) continue;
+    let text: string;
+    try {
+      text = JSON.parse(`"${raw}"`) as string;
+    } catch {
+      text = raw;
+    }
+    text = text
+      .replace(/\\n/g, "\n")
+      .replace(/\\r/g, "\n")
+      .replace(/\\t/g, " ")
+      .replace(/\\"/g, '"')
+      .replace(/\r/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/[ \t]{2,}/g, " ")
+      .trim();
+    if (looksLikeCodeOrRscMeta(text)) continue;
+    const score = text.replace(/\s+/g, " ").trim().length;
+    if (score < BLIND_MIN_PREVIEW_CHARS) continue;
+    const key = normalizeBlindParagraphKey(text);
+    if (!key || seenChunkKeys.has(key)) continue;
+    seenChunkKeys.add(key);
+    chunks.push(text);
+  }
+
   const jsonLdBody = extractBlindJsonLdBody(html);
   if (jsonLdBody) chunks.unshift(jsonLdBody);
   if (chunks.length === 0) return undefined;
@@ -783,6 +818,19 @@ function isMeaningfulBlindShortParagraph(text: string): boolean {
     /\b(?:year|years|yr|yrs|month|months|mo|week|weeks|day|days)\b/i.test(lower) ||
     /\b(?:k|m)\b/.test(lower)
   );
+}
+
+function looksLikeCodeOrRscMeta(text: string): boolean {
+  if (/:(?:\d+:)?props:/i.test(text)) return true;
+  const codeHits = (
+    text.match(
+      /(?:window\.\w|document\.\w|function\s*\(|=>\s*\{|\.push\(|\.call\(|\.apply\(|\.prototype\b|\.createElement\(|\.getElementById\(|\.querySelector\()/g,
+    ) || []
+  ).length;
+  if (codeHits >= 2) return true;
+  const semiCount = (text.match(/;/g) || []).length;
+  if (semiCount >= 3 && semiCount / text.length > 0.015) return true;
+  return false;
 }
 
 function looksBlindUiNoiseParagraph(text: string): boolean {
