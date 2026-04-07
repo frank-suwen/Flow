@@ -4,19 +4,63 @@ export const MAX_ARTICLE_PLAIN_CHARS = 30_000;
 export const FETCH_ARTICLE_TIMEOUT_MS = 12_000;
 const MIN_EXTRACT_CHARS = 80;
 
-/** Strip HTML to plain text for LLM prompts and extraction. */
+/**
+ * Strip HTML to plain text for LLM prompts and reader display.
+ * Preserves paragraph breaks (newlines); only horizontal whitespace is collapsed.
+ */
 export function stripHtmlForArticle(html: string): string {
-  return html
+  let s = html
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/<\/div>/gi, "\n")
+    .replace(/<\/h[1-6]>/gi, "\n")
+    .replace(/<\/blockquote>/gi, "\n")
+    .replace(/<\/li>/gi, "\n")
+    .replace(/<\/tr>/gi, "\n")
+    .replace(/<\/section>/gi, "\n")
+    .replace(/<[^>]*>/g, " ");
+
+  s = s
+    .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .trim();
+    .replace(/&#39;/g, "'");
+
+  // Collapse spaces/tabs on each line only — do not join paragraphs (newlines stay).
+  s = s.replace(/[^\S\n]+/g, " ");
+  s = s
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n");
+  s = s.replace(/\n{3,}/g, "\n\n");
+  return s.trim();
+}
+
+/** Remove accessibility link noise and site-specific footer blocks from extracted plain text. */
+function postProcessArticlePlainText(articleUrl: string, plain: string): string {
+  let t = plain.replace(/\s*\(opens in a new window\)\s*/gi, " ");
+  t = t.replace(/[^\S\n]+/g, " ");
+  t = t
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n");
+  t = t.replace(/\n{3,}/g, "\n\n");
+
+  try {
+    const host = new URL(articleUrl).hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "openai.com") {
+      const cut = t.search(/\n\s*Keep reading\b/i);
+      if (cut >= 0) t = t.slice(0, cut).trim();
+    }
+  } catch {
+    /* keep t */
+  }
+
+  return t.trim();
 }
 
 function articleFetchHeaders(articleUrl: string): Record<string, string> {
@@ -87,6 +131,7 @@ export async function fetchArticlePlainText(articleUrl: string): Promise<string>
   if (text.length < MIN_EXTRACT_CHARS) {
     text = stripHtmlForArticle(noScriptStyle).slice(0, MAX_ARTICLE_PLAIN_CHARS);
   }
+  text = postProcessArticlePlainText(articleUrl, text);
   if (text.length < MIN_EXTRACT_CHARS) {
     throw new Error("Could not extract enough text from article");
   }
