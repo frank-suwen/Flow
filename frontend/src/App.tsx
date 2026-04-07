@@ -582,6 +582,8 @@ export default function App() {
             setReadStatsBySource(loadReadStatsBySource(sources.map((s) => s.id)));
           }}
           onClose={() => setShowSources(false)}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
         />
       ) : (
         <FeedList
@@ -597,10 +599,8 @@ export default function App() {
       {!viewingItem && (
         <BottomNav
           activeTab={showSources ? "settings" : "feed"}
-          theme={theme}
           onFeed={() => setShowSources(false)}
           onSettings={() => setShowSources(true)}
-          onToggleTheme={onToggleTheme}
         />
       )}
         </>

@@ -1,7 +1,7 @@
 // FILE: frontend/src/SourceManager.tsx
 
 import { useState, useEffect } from "react";
-import type { RssSource, SourceReadStats } from "./storage";
+import type { RssSource, SourceReadStats, Theme } from "./storage";
 import { getApiBaseUrl, setApiBaseUrl } from "./storage";
 import "./SourceManager.css";
 
@@ -9,12 +9,38 @@ const newId = () => `src-${Date.now()}-${Math.random().toString(36).slice(2, 8)}
 const CHART_COLORS = ["#e07c54", "#5b8def", "#6abf69", "#b47dd8", "#f2b84b", "#8a8f98"];
 const MAX_CHART_SOURCES = 5;
 
+function SunIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="12" r="5" />
+      <line x1="12" y1="1" x2="12" y2="3" />
+      <line x1="12" y1="21" x2="12" y2="23" />
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+      <line x1="1" y1="12" x2="3" y2="12" />
+      <line x1="21" y1="12" x2="23" y2="12" />
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </svg>
+  );
+}
+
 type Props = {
   sources: RssSource[];
   readStatsBySource: Record<string, SourceReadStats>;
   setSources: (s: RssSource[] | ((prev: RssSource[]) => RssSource[])) => void;
   onResetReadStats: () => void;
   onClose: () => void;
+  theme: Theme;
+  onToggleTheme: () => void;
 };
 
 type StatKey = "today" | "week" | "total";
@@ -95,7 +121,15 @@ function DonutChart({ title, slices }: { title: string; slices: ChartSlice[] }) 
   );
 }
 
-export function SourceManager({ sources, readStatsBySource, setSources, onResetReadStats, onClose }: Props) {
+export function SourceManager({
+  sources,
+  readStatsBySource,
+  setSources,
+  onResetReadStats,
+  onClose,
+  theme,
+  onToggleTheme,
+}: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
   const [addNew, setAddNew] = useState(false);
@@ -184,6 +218,15 @@ export function SourceManager({ sources, readStatsBySource, setSources, onResetR
         </button>
         <button type="button" className="source-btn" onClick={onResetReadStats}>
           Reset read stats
+        </button>
+        <button
+          type="button"
+          className="source-btn source-btn--theme"
+          onClick={onToggleTheme}
+          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        >
+          {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+          <span>{theme === "dark" ? "Light" : "Dark"}</span>
         </button>
         <button type="button" className="source-btn" onClick={onClose}>
           Done

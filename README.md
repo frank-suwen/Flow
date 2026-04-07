@@ -38,7 +38,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
 
 - **Typography**: Inter font family with a scalable type system (12px–24px).
 - **Spacing**: Consistent 8px grid system via CSS custom properties (`--sp-1` through `--sp-12`).
-- **Colors**: Neutral-forward palette with warm accent (`--accent`), semantic danger/success tokens. **Dark theme** via `[data-theme="dark"]` selector overriding all color tokens; toggled from the bottom nav bar.
+- **Colors**: Neutral-forward palette with warm accent (`--accent`), semantic danger/success tokens. **Dark theme** via `[data-theme="dark"]` selector overriding all color tokens; toggled from Settings (source manager toolbar) alongside Add source / Reset read stats / Done.
 - **Components**: Standardized `.btn`, `.btn-primary`, `.btn-ghost`, `.btn-danger`, `.btn-icon`, `.input`, and `.card` utility classes.
 - **Loading states**: Skeleton placeholders with pulse animation for feed cards.
 - **Feedback**: Toast notifications (bottom-center) for actions like share, delete, and refresh cooldown.
