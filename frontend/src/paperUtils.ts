@@ -1,7 +1,29 @@
 // FILE: frontend/src/paperUtils.ts
 // Helpers for arXiv / Daily HF paper deep-dive features.
 
-import { HF_DAILY_PAPER_SOURCE_ID, NETFLIX_TECH_BLOG_SOURCE_ID } from "./storage";
+import { isBlogFeedSource } from "./feedBlog";
+import { HF_DAILY_PAPER_SOURCE_ID } from "./storage";
+
+/** RSS bodies shorter than this (plain text, tags stripped) trigger a full-article fetch in the reader. */
+export const THIN_BLOG_FEED_PLAIN_MAX = 900;
+
+function plainLengthFromFeedHtml(html: string): number {
+  const t = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&\w+;|&#\d+;|&#x[\da-f]+;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return t.length;
+}
+
+/** True when the feed only has a short blurb (e.g. OpenAI news RSS) so we should load the page for full text. */
+export function isThinBlogFeedDescription(feedHtmlOrPlain: string): boolean {
+  if (!feedHtmlOrPlain.trim()) return true;
+  return plainLengthFromFeedHtml(feedHtmlOrPlain) < THIN_BLOG_FEED_PLAIN_MAX;
+}
 
 export function isPaperDeepDiveEligible(item: { sourceId: string; link: string }): boolean {
   if (item.sourceId === HF_DAILY_PAPER_SOURCE_ID) return true;
@@ -16,16 +38,17 @@ export function isPaperDeepDiveEligible(item: { sourceId: string; link: string }
 }
 
 /**
- * Engineering-blog deep dive (server allowlist: netflixtechblog.com, medium.com).
+ * Engineering-blog deep dive (any `BLOG_SOURCE_IDS` source; plus netflix/medium/openai hosts for link-based checks).
  * Paper mode takes precedence when both could apply.
  */
 export function isBlogDeepDiveEligible(item: { sourceId: string; link: string }): boolean {
   if (isPaperDeepDiveEligible(item)) return false;
-  if (item.sourceId === NETFLIX_TECH_BLOG_SOURCE_ID) return true;
+  if (isBlogFeedSource(item.sourceId)) return true;
   try {
     const u = new URL(item.link);
     const host = u.hostname.replace(/^www\./, "").toLowerCase();
     if (host === "netflixtechblog.com") return true;
+    if (host === "openai.com") return true;
     if (host === "medium.com" || host.endsWith(".medium.com")) return true;
   } catch {
     return false;

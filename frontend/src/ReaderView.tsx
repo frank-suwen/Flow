@@ -14,17 +14,24 @@ import {
   fetchHnComments,
   fetchImprovedAnswer,
   fetchRedditCommentsFromClient,
+  fetchArticleExcerpt,
   fetchSummarize,
   fetchSummarizeComment,
   getHnCommentItemId,
   isRedditPostUrl,
   type CommentThread,
 } from "./api";
-import { loadImprovedAnswerCache, saveImprovedAnswerCache } from "./storage";
+import {
+  loadImprovedAnswerCache,
+  loadPaperDiveEntry,
+  mergePaperDiveCache,
+  saveImprovedAnswerCache,
+} from "./storage";
 import {
   extractAbstractPlainFromDescription,
   isBlogDeepDiveEligible,
   isPaperDeepDiveEligible,
+  isThinBlogFeedDescription,
 } from "./paperUtils";
 import { PaperDeepDivePanel } from "./PaperDeepDivePanel";
 import "./ReaderView.css";
@@ -214,6 +221,13 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
   const [improvedLoading, setImprovedLoading] = useState(false);
   const [improvedError, setImprovedError] = useState<string | null>(null);
   const [commentSummaries, setCommentSummaries] = useState<Record<string, CommentSummaryState>>({});
+  const [blogInlineArticle, setBlogInlineArticle] = useState<
+    | null
+    | { status: "loading" }
+    | { status: "ready"; text: string }
+    | { status: "error"; message: string }
+  >(null);
+  const [blogArticleFetchKey, setBlogArticleFetchKey] = useState(0);
 
   const isReddit = isRedditPostUrl(item.link);
   const isDailyQuestion = item.sourceId === "daily-interview-question";
@@ -261,6 +275,8 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
       const cached = loadImprovedAnswerCache(item.id);
       if (cached) setImprovedAnswer(cached);
     }
+    setBlogInlineArticle(null);
+    setBlogArticleFetchKey(0);
   }, [item.id]);
 
   useEffect(() => {
@@ -394,6 +410,44 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
   const blogDeepDiveEligible = !isDailyQuestion && isBlogDeepDiveEligible(item);
   const paperDeepDiveEligible = !isDailyQuestion && isPaperDeepDiveEligible(item) && hasContent;
 
+  const wantsBlogFullArticle =
+    blogDeepDiveEligible && (!hasContent || isThinBlogFeedDescription(rawDescription));
+
+  useEffect(() => {
+    if (!wantsBlogFullArticle) {
+      setBlogInlineArticle(null);
+      return;
+    }
+    let cancelled = false;
+    const cached = loadPaperDiveEntry(item.id)?.articleExcerptPlain?.trim() ?? "";
+    if (cached.length >= 80) {
+      setBlogInlineArticle({ status: "ready", text: cached });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setBlogInlineArticle({ status: "loading" });
+    fetchArticleExcerpt(item.link)
+      .then((text) => {
+        if (cancelled) return;
+        mergePaperDiveCache(item.id, {
+          articleExcerptPlain: text,
+          articleExcerptCachedAt: new Date().toISOString(),
+        });
+        setBlogInlineArticle({ status: "ready", text });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setBlogInlineArticle({
+          status: "error",
+          message: err instanceof Error ? err.message : "Could not load article text",
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsBlogFullArticle, item.id, item.link, rawDescription, blogArticleFetchKey]);
+
   const sanitized = hasContent && isHtml
     ? DOMPurify.sanitize(visibleRawDescription, readerArticleSanitizeConfig)
     : hasContent
@@ -464,6 +518,32 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
             No feed preview — Summarize loads the article from the link.
           </p>
         )}
+        {wantsBlogFullArticle && blogInlineArticle?.status === "loading" && (
+          <p className="reader-blog-hint" aria-live="polite">
+            Loading full article…
+          </p>
+        )}
+        {wantsBlogFullArticle && blogInlineArticle?.status === "error" && (
+          <p className="reader-summarize-error" role="alert">
+            {blogInlineArticle.message}{" "}
+            <button
+              type="button"
+              className="reader-link-button"
+              onClick={() => setBlogArticleFetchKey((k) => k + 1)}
+            >
+              Retry
+            </button>
+          </p>
+        )}
+        {wantsBlogFullArticle &&
+          blogInlineArticle?.status === "ready" &&
+          blogInlineArticle.text.trim().length > 0 && (
+            <>
+              <hr className="reader-full-article-sep" />
+              <h2 className="reader-full-article-heading">Full article</h2>
+              <div className="reader-content reader-full-article">{blogInlineArticle.text}</div>
+            </>
+          )}
         {hasContent && (
           <div className="reader-summarize-wrap">
             {isDailyQuestion && hasDailyReferenceSection ? (

@@ -24,7 +24,8 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Daily question reader supports `Show reference answer` and `Generate better answer`.
   - Improved answers are generated as Markdown, sanitized, and cached locally (12h TTL, max 50 entries).
   - **Paper deep dive** (reader): for **Daily HF Paper** items or any feed item whose link is an **arXiv abstract** (`arxiv.org/abs/...`), the reader shows **Deep dive** (`contentMode: paper`) — structured analysis + next steps (`paper-deep-read`), presets, term-in-context, and chat (`paper-assist`). Uses title + feed abstract (and optional AI summary).
-  - **Blog deep dive** (reader): for **Netflix Tech Blog** (`netflix-tech-blog` source) or links on **netflixtechblog.com** / **medium.com**, the reader can **Summarize** even when the RSS item has no body (article loaded by URL on the server). **Deep dive** uses `contentMode: blog` with article excerpts from `/api/article-text` (cached in `rss_paper_dive_cache_v1` as `articleExcerptPlain` when fetched). Paper mode takes precedence when an item is also arXiv-eligible. Markdown + KaTeX; same cache key as paper dive.
+  - **Blog deep dive** (reader): for sources in **`BLOG_SOURCE_IDS`** (e.g. **Netflix Tech Blog**, **OpenAI News**) or links on **netflixtechblog.com** / **openai.com** / **medium.com**, the reader can **Summarize** even when the RSS item has no body (article loaded by URL on the server). **Deep dive** uses `contentMode: blog` with article excerpts from `/api/article-text` (cached in `rss_paper_dive_cache_v1` as `articleExcerptPlain` when fetched). Paper mode takes precedence when an item is also arXiv-eligible. Markdown + KaTeX; same cache key as paper dive.
+  - **Thin blog RSS body** (e.g. OpenAI news): when the feed description is shorter than ~900 plain-text characters (or empty), the reader **automatically fetches** the article via `/api/article-text`, shows a **Full article** section (plain text), and **reuses the same cached excerpt** as blog deep dive (`articleExcerptPlain`).
   - External-link return scroll restoration is handled explicitly in reader view.
 - **Comments behavior**:
   - Reddit comments: JSON-first (3 endpoints, each with a **6-second `AbortController` timeout**) with RSS fallback. Worst-case JSON phase is ~18s before falling back, preventing indefinite hangs on unresponsive Reddit endpoints.
@@ -98,7 +99,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
 │   ├── src/
 │   │   ├── App.tsx               # App orchestration, parallel source refresh, view switching
 │   │   ├── ReaderView.tsx        # In-app reader, AI actions, comments, refresh UX
-│   │   ├── PaperDeepDivePanel.tsx # Deep dive: paper (HF + arXiv) or blog (Netflix / Medium)
+│   │   ├── PaperDeepDivePanel.tsx # Deep dive: paper (HF + arXiv) or blog (BLOG_SOURCE_IDS hosts)
 │   │   ├── paperUtils.ts         # isPaperDeepDiveEligible, isBlogDeepDiveEligible, abstract extraction
 │   │   ├── FeedList.tsx          # Merged feed list with skeleton loading and empty states
 │   │   ├── feedBlog.ts           # Blog slot reservation logic (1 slot across all blog sources)
@@ -212,7 +213,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
    On any item, tap **Hide**. That item disappears and its ID is stored in `localStorage` under `rss_hidden_v1`; it will not show again on this device after future refreshes. For blog sources, hiding is the only way to permanently remove a post from the feed slot. This is device-only (no sync).
 
 3. **Sources**
-   Tap **Sources** to add, edit, or delete feeds. Changes are saved in `localStorage` (`rss_sources_v1`). Defaults include Reddit JSON feeds, RSS/Atom feeds (e.g. CSS-Tricks, **Netflix Tech Blog** on `medium.com/feed/@NetflixTechBlog`), Hacker News, Team Blind, and synthetic daily sources (Macro Wrap, Interview Question, HF Paper).
+   Tap **Sources** to add, edit, or delete feeds. Changes are saved in `localStorage` (`rss_sources_v1`). Defaults include Reddit JSON feeds, RSS/Atom feeds (e.g. CSS-Tricks, **Netflix Tech Blog** on `medium.com/feed/@NetflixTechBlog`, **OpenAI News** at `openai.com/news/rss.xml`), Hacker News, Team Blind, and synthetic daily sources (Macro Wrap, Interview Question, HF Paper).
 
 ---
 
@@ -237,7 +238,7 @@ No other environment variables are required for the current implementation.
 - **Feed ingestion**
   - `GET /api/fetch?url=<encoded_url>`
 - **Article text (blog deep dive / grounding)**
-  - `GET /api/article-text?url=<encoded_https_url>` or `POST /api/article-text` with body `{ url }`. Returns `{ text }` for **netflixtechblog.com** and **medium.com** hosts only (**403** otherwise). Uses browser-like `User-Agent` when fetching HTML.
+  - `GET /api/article-text?url=<encoded_https_url>` or `POST /api/article-text` with body `{ url }`. Returns `{ text }` for **netflixtechblog.com**, **openai.com**, and **medium.com** hosts only (**403** otherwise). Uses browser-like `User-Agent` when fetching HTML.
 - **AI features**
   - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" | "evaluate", sourceType? }`; `scope: "comment"` summarizes a single comment (no URL fetch); `scope: "evaluate"` returns a structured critical evaluation (Key Strengths, Weaknesses & Red Flags, Perspective & Bias, Bottom Line) with content-type-aware prompts for Reddit, HN, papers, and blogs. In-reader **Summarize comment** on long Reddit/HN comments.
   - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear "output limit" message instead of a half sentence.

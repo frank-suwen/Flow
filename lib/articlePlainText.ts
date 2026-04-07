@@ -42,6 +42,7 @@ export function isBlogArticleUrlAllowed(url: string): boolean {
     if (u.protocol !== "https:" && u.protocol !== "http:") return false;
     const h = u.hostname.replace(/^www\./, "").toLowerCase();
     if (h === "netflixtechblog.com") return true;
+    if (h === "openai.com") return true;
     if (h === "medium.com" || h.endsWith(".medium.com")) return true;
     return false;
   } catch {

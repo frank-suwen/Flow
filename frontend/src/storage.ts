@@ -30,6 +30,8 @@ const DAILY_QUESTION_SOURCE_ID = "daily-interview-question";
 export const HF_DAILY_PAPER_SOURCE_ID = "hf-daily-paper";
 /** Default Netflix Tech Blog RSS source (Medium). */
 export const NETFLIX_TECH_BLOG_SOURCE_ID = "netflix-tech-blog";
+/** OpenAI official news RSS (broad newsroom feed; shares one feed slot with other `BLOG_SOURCE_IDS`). */
+export const OPENAI_NEWS_SOURCE_ID = "openai-news";
 
 /**
  * Engineering-blog RSS sources that share a single reserved slot in the main feed.
@@ -37,6 +39,7 @@ export const NETFLIX_TECH_BLOG_SOURCE_ID = "netflix-tech-blog";
  */
 export const BLOG_SOURCE_IDS: ReadonlySet<string> = new Set<string>([
   NETFLIX_TECH_BLOG_SOURCE_ID,
+  OPENAI_NEWS_SOURCE_ID,
 ]);
 
 /** Max RSS items per blog source considered for the daily blog slot pick. */
@@ -229,6 +232,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: "css-tricks", name: "CSS-Tricks", url: "https://css-tricks.com/feed/" },
   /** Medium-hosted RSS; custom-domain `netflixtechblog.com/feed` often fails from server IPs (TLS/403). */
   { id: NETFLIX_TECH_BLOG_SOURCE_ID, name: "Netflix Tech Blog", url: "https://medium.com/feed/@NetflixTechBlog" },
+  { id: OPENAI_NEWS_SOURCE_ID, name: "OpenAI News", url: "https://openai.com/news/rss.xml" },
   { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
   { id: DAILY_QUESTION_SOURCE_ID, name: "Daily Interview Question", url: "https://flow.local/daily-interview-question" },
   { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" },
@@ -456,6 +460,13 @@ export function loadSources(): RssSource[] {
         id: NETFLIX_TECH_BLOG_SOURCE_ID,
         name: "Netflix Tech Blog",
         url: "https://medium.com/feed/@NetflixTechBlog",
+      });
+    }
+    if (!stored.some((s) => s.id === OPENAI_NEWS_SOURCE_ID)) {
+      missing.push({
+        id: OPENAI_NEWS_SOURCE_ID,
+        name: "OpenAI News",
+        url: "https://openai.com/news/rss.xml",
       });
     }
     if (missing.length > 0) {

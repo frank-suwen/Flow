@@ -86,7 +86,12 @@ function isBlogLikeArticleLink(link: string): boolean {
   try {
     const u = new URL(link);
     const host = u.hostname.replace(/^www\./, "").toLowerCase();
-    return host === "netflixtechblog.com" || host === "medium.com" || host.endsWith(".medium.com");
+    return (
+      host === "netflixtechblog.com" ||
+      host === "openai.com" ||
+      host === "medium.com" ||
+      host.endsWith(".medium.com")
+    );
   } catch {
     return false;
   }
