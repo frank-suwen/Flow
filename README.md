@@ -9,7 +9,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
 - **Frontend**: SPA built with Vite 5 + React 18 + TypeScript. Modern SaaS-style design system using plain CSS with custom properties (design tokens). **Dark mode** with manual toggle (persisted to `localStorage`); inline `<script>` in `index.html` applies the saved theme before first paint to prevent flash. Toast notifications via `sonner`. Reader/list/settings UX is optimized for mobile Safari and Home Screen mode.
 - **Backend**: Multiple Vercel serverless functions under `/api/*`:
   - `GET /api/fetch` for source ingestion/normalization
-  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`, `POST /api/ai/paper-deep-read`, `POST /api/ai/paper-assist`, `GET|POST /api/article-text` (allowlisted article HTML → plain text for blog deep dive)
+  - `POST /api/ai/summarize`, `POST /api/ai/explain`, `POST /api/ai/macro-wrap`, `POST /api/ai/daily-question`, `POST /api/ai/hf-daily-paper`, `POST /api/ai/improve-answer`, `POST /api/ai/paper-deep-read`, `POST /api/ai/paper-assist`, `GET|POST /api/article-text` (allowlisted article HTML → `{ text, html }`: plain for AI, sanitized HTML for reader)
   - `GET /api/comments` (Reddit) and `GET /api/comments/hn` (Hacker News)
 - **Shared libraries**: Reusable server-side code lives in `/lib/*` (outside `/api/` so Vercel does not count them as separate serverless functions — Hobby plan limit is 12).
 - **Data model**: No database and no auth; all user-specific state is local (`localStorage`), including sources, hidden IDs, cached feed items, read stats, per-item like/dislike on feed cards (`rss_feed_item_votes_v1`, keyed by item id — not yet used for ranking), and AI caches.
@@ -25,7 +25,7 @@ A minimal RSS reader you can add to your iPhone Home Screen (Safari → Share �
   - Improved answers are generated as Markdown, sanitized, and cached locally (12h TTL, max 50 entries).
   - **Paper deep dive** (reader): for **Daily HF Paper** items or any feed item whose link is an **arXiv abstract** (`arxiv.org/abs/...`), the reader shows **Deep dive** (`contentMode: paper`) — structured analysis + next steps (`paper-deep-read`), presets, term-in-context, and chat (`paper-assist`). Uses title + feed abstract (and optional AI summary).
   - **Blog deep dive** (reader): for sources in **`BLOG_SOURCE_IDS`** (e.g. **Netflix Tech Blog**, **OpenAI News**) or links on **netflixtechblog.com** / **openai.com** / **medium.com**, the reader can **Summarize** even when the RSS item has no body (article loaded by URL on the server). **Deep dive** uses `contentMode: blog` with article excerpts from `/api/article-text` (cached in `rss_paper_dive_cache_v1` as `articleExcerptPlain` when fetched). Paper mode takes precedence when an item is also arXiv-eligible. Markdown + KaTeX; same cache key as paper dive.
-  - **Thin blog RSS body** (e.g. OpenAI news): when the feed description is shorter than ~900 plain-text characters (or empty), the reader **automatically fetches** the article via `/api/article-text`, shows a **Full article** section (plain text), and **reuses the same cached excerpt** as blog deep dive (`articleExcerptPlain`).
+  - **Thin blog RSS body** (e.g. OpenAI news): when the feed description is shorter than ~900 plain-text characters (or empty), the reader **automatically fetches** the article via `/api/article-text`, shows a **Full article** section as **sanitized HTML** (headings, lists) when available, and **reuses the plain `text`** as blog deep dive grounding (`articleExcerptPlain`).
   - External-link return scroll restoration is handled explicitly in reader view.
 - **Comments behavior**:
   - Reddit comments: JSON-first (3 endpoints, each with a **6-second `AbortController` timeout**) with RSS fallback. Worst-case JSON phase is ~18s before falling back, preventing indefinite hangs on unresponsive Reddit endpoints.
@@ -75,7 +75,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
 /
 ├── api/
 │   ├── fetch.ts                  # GET /api/fetch?url=... — fetch and normalize source items
-│   ├── article-text.ts           # GET|POST /api/article-text — plain article text (allowlisted hosts)
+│   ├── article-text.ts           # GET|POST /api/article-text — `{ text, html }` (allowlisted hosts)
 │   ├── comments.ts               # GET /api/comments?url=... — Reddit comments (JSON first, RSS fallback)
 │   ├── comments/
 │   │   └── hn.ts                 # GET /api/comments/hn?id=... — HN comments
@@ -90,7 +90,7 @@ The frontend uses a modern, minimal design inspired by Linear / Vercel / Stripe:
 │       └── paper-assist.ts       # POST /api/ai/paper-assist (presets | term | chat)
 ├── lib/
 │   ├── models.ts                 # Gemini model list + base URL (shared by AI endpoints)
-│   └── articlePlainText.ts       # Shared HTML fetch + strip (summarize, blog dive, article-text)
+│   └── articlePlainText.ts       # Shared HTML fetch; plain strip + sanitize-html for reader (summarize, blog dive, article-text)
 ├── data/
 │   └── daily_questions.csv       # Daily interview question bank
 ├── frontend/
@@ -238,7 +238,7 @@ No other environment variables are required for the current implementation.
 - **Feed ingestion**
   - `GET /api/fetch?url=<encoded_url>`
 - **Article text (blog deep dive / grounding)**
-  - `GET /api/article-text?url=<encoded_https_url>` or `POST /api/article-text` with body `{ url }`. Returns `{ text }` for **netflixtechblog.com**, **openai.com**, and **medium.com** hosts only (**403** otherwise). Uses browser-like `User-Agent` when fetching HTML.
+  - `GET /api/article-text?url=<encoded_https_url>` or `POST /api/article-text` with body `{ url }`. Returns `{ text, html }` (**text** = plain for LLM grounding; **html** = `sanitize-html` allowlisted markup for the in-app reader) for **netflixtechblog.com**, **openai.com**, and **medium.com** only (**403** otherwise). Uses browser-like `User-Agent` when fetching HTML.
 - **AI features**
   - `POST /api/ai/summarize` — `{ title?, content?, url?, scope?: "comment" | "evaluate", sourceType? }`; `scope: "comment"` summarizes a single comment (no URL fetch); `scope: "evaluate"` returns a structured critical evaluation (Key Strengths, Weaknesses & Red Flags, Perspective & Bias, Bottom Line) with content-type-aware prompts for Reddit, HN, papers, and blogs. In-reader **Summarize comment** on long Reddit/HN comments.
   - `POST /api/ai/explain` — `{ title?, summary }` for **Explain simply** after a summary. Uses generous `maxOutputTokens` (4k/8k per attempt). If output is still incomplete after retries, returns **503** with a clear "output limit" message instead of a half sentence.

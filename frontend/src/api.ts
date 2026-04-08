@@ -224,8 +224,8 @@ export type PaperDeepReadResponse = {
 
 export type DeepDiveContentMode = "paper" | "blog";
 
-/** Plain article text for blog deep-dive grounding (allowlisted hosts on server). */
-export async function fetchArticleExcerpt(articleUrl: string): Promise<string> {
+/** Plain + sanitized HTML from one article fetch (allowlisted hosts on server). */
+export async function fetchArticleTextAndHtml(articleUrl: string): Promise<{ text: string; html: string }> {
   const endpoint = `${getApiBase()}/api/article-text?url=${encodeURIComponent(articleUrl)}`;
   const res = await fetch(endpoint);
   if (!res.ok) {
@@ -236,11 +236,19 @@ export async function fetchArticleExcerpt(articleUrl: string): Promise<string> {
         `HTTP ${res.status}`
     );
   }
-  const data = (await res.json()) as { text?: string };
-  if (typeof data.text !== "string" || !data.text.trim()) {
+  const data = (await res.json()) as { text?: string; html?: string };
+  const text = typeof data.text === "string" ? data.text : "";
+  const html = typeof data.html === "string" ? data.html : "";
+  if (!text.trim()) {
     throw new Error("Invalid article-text response");
   }
-  return data.text;
+  return { text, html };
+}
+
+/** Plain article text for blog deep-dive grounding (allowlisted hosts on server). */
+export async function fetchArticleExcerpt(articleUrl: string): Promise<string> {
+  const { text } = await fetchArticleTextAndHtml(articleUrl);
+  return text;
 }
 
 export async function fetchPaperDeepRead(params: {

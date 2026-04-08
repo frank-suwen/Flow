@@ -14,7 +14,7 @@ import {
   fetchHnComments,
   fetchImprovedAnswer,
   fetchRedditCommentsFromClient,
-  fetchArticleExcerpt,
+  fetchArticleTextAndHtml,
   fetchSummarize,
   fetchSummarizeComment,
   getHnCommentItemId,
@@ -76,6 +76,66 @@ const readerArticleSanitizeConfig = {
     "figcaption",
   ],
   ALLOWED_ATTR: ["href", "src", "alt"],
+};
+
+/** Sanitize server-returned article HTML (tables, divs, lists) for Full article block. */
+const readerFullArticleSanitizeConfig = {
+  ALLOWED_TAGS: [
+    "p",
+    "br",
+    "a",
+    "ul",
+    "ol",
+    "li",
+    "strong",
+    "em",
+    "b",
+    "i",
+    "u",
+    "blockquote",
+    "code",
+    "pre",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "img",
+    "hr",
+    "figure",
+    "figcaption",
+    "div",
+    "span",
+    "section",
+    "article",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "caption",
+    "colgroup",
+    "col",
+    "sub",
+    "sup",
+    "small",
+  ],
+  ALLOWED_ATTR: [
+    "href",
+    "src",
+    "alt",
+    "title",
+    "name",
+    "colspan",
+    "rowspan",
+    "scope",
+    "width",
+    "height",
+    "loading",
+  ],
 };
 
 /** Reddit escapes hyphens as \\- in markdown; show as plain -. */
@@ -224,7 +284,7 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
   const [blogInlineArticle, setBlogInlineArticle] = useState<
     | null
     | { status: "loading" }
-    | { status: "ready"; text: string }
+    | { status: "ready"; text: string; html?: string }
     | { status: "error"; message: string }
   >(null);
   const [blogArticleFetchKey, setBlogArticleFetchKey] = useState(0);
@@ -421,20 +481,20 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
     let cancelled = false;
     const cached = loadPaperDiveEntry(item.id)?.articleExcerptPlain?.trim() ?? "";
     if (cached.length >= 80) {
-      setBlogInlineArticle({ status: "ready", text: cached });
+      setBlogInlineArticle({ status: "ready", text: cached, html: undefined });
       return () => {
         cancelled = true;
       };
     }
     setBlogInlineArticle({ status: "loading" });
-    fetchArticleExcerpt(item.link)
-      .then((text) => {
+    fetchArticleTextAndHtml(item.link)
+      .then(({ text, html }) => {
         if (cancelled) return;
         mergePaperDiveCache(item.id, {
           articleExcerptPlain: text,
           articleExcerptCachedAt: new Date().toISOString(),
         });
-        setBlogInlineArticle({ status: "ready", text });
+        setBlogInlineArticle({ status: "ready", text, html });
       })
       .catch((err) => {
         if (cancelled) return;
@@ -541,7 +601,18 @@ export function ReaderView({ item, onBack, onDelete, onOpenOriginal }: Props) {
             <>
               <hr className="reader-full-article-sep" />
               <h2 className="reader-full-article-heading">Full article</h2>
-              <div className="reader-content reader-full-article">{blogInlineArticle.text}</div>
+              {blogInlineArticle.html?.trim() ? (
+                <div
+                  className="reader-content reader-full-article reader-full-article--html"
+                  dangerouslySetInnerHTML={{
+                    __html: DOMPurify.sanitize(blogInlineArticle.html, readerFullArticleSanitizeConfig),
+                  }}
+                />
+              ) : (
+                <div className="reader-content reader-full-article reader-full-article--plain">
+                  {blogInlineArticle.text}
+                </div>
+              )}
             </>
           )}
         {hasContent && (

@@ -1,8 +1,18 @@
 // Shared HTML fetch + plain-text extraction for summarize, blog deep dive, and /api/article-text.
 
+import sanitizeHtml from "sanitize-html";
+
 export const MAX_ARTICLE_PLAIN_CHARS = 30_000;
+/** Cap for JSON payload of sanitized reader HTML. */
+export const MAX_ARTICLE_HTML_CHARS = 400_000;
 export const FETCH_ARTICLE_TIMEOUT_MS = 12_000;
 const MIN_EXTRACT_CHARS = 80;
+
+export type ArticleTextAndHtml = {
+  text: string;
+  /** Sanitized HTML for in-app reader (headings, lists). */
+  html: string;
+};
 
 /**
  * Strip HTML to plain text for LLM prompts and reader display.
@@ -94,10 +104,96 @@ export function isBlogArticleUrlAllowed(url: string): boolean {
   }
 }
 
+function pickArticleBodyChunk(noScriptStyle: string): string {
+  const articleMatch = noScriptStyle.match(/<article[\s>][\s\S]*?<\/article>/i);
+  if (articleMatch) return articleMatch[0];
+  const mainMatch = noScriptStyle.match(/<main[\s>][\s\S]*?<\/main>/i);
+  if (mainMatch) return mainMatch[0];
+  return noScriptStyle;
+}
+
+/** Server-side allowlist for article HTML shown in the reader. */
+function sanitizeArticleReaderHtml(html: string): string {
+  return sanitizeHtml(html, {
+    allowedTags: [
+      "address",
+      "article",
+      "aside",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "p",
+      "br",
+      "hr",
+      "pre",
+      "blockquote",
+      "ol",
+      "ul",
+      "li",
+      "dl",
+      "dt",
+      "dd",
+      "div",
+      "span",
+      "strong",
+      "em",
+      "b",
+      "i",
+      "u",
+      "s",
+      "sub",
+      "sup",
+      "small",
+      "a",
+      "img",
+      "figure",
+      "figcaption",
+      "table",
+      "thead",
+      "tbody",
+      "tfoot",
+      "tr",
+      "th",
+      "td",
+      "caption",
+      "colgroup",
+      "col",
+      "code",
+      "kbd",
+      "samp",
+      "var",
+    ],
+    allowedAttributes: {
+      a: ["href", "title", "name"],
+      img: ["src", "alt", "title", "width", "height", "loading", "decoding"],
+      th: ["colspan", "rowspan", "scope"],
+      td: ["colspan", "rowspan"],
+      col: ["span"],
+    },
+    allowedSchemes: ["http", "https", "mailto", "tel"],
+    allowVulnerableTags: false,
+  });
+}
+
+function trimOpenAiArticleHtml(articleUrl: string, html: string): string {
+  try {
+    const host = new URL(articleUrl).hostname.replace(/^www\./, "").toLowerCase();
+    if (host !== "openai.com") return html;
+  } catch {
+    return html;
+  }
+  const idx = html.search(/<h[1-6][^>]*>\s*Keep reading\s*<\/h[1-6]>/i);
+  if (idx >= 0) return html.slice(0, idx).trim();
+  return html;
+}
+
 /**
- * Fetch article HTML and extract main plain text (article/main regions preferred).
+ * Fetch once; return plain text (for AI) and sanitized HTML (for reader).
  */
-export async function fetchArticlePlainText(articleUrl: string): Promise<string> {
+export async function fetchArticleTextAndHtml(articleUrl: string): Promise<ArticleTextAndHtml> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), FETCH_ARTICLE_TIMEOUT_MS);
   const res = await fetch(articleUrl, {
@@ -113,27 +209,36 @@ export async function fetchArticlePlainText(articleUrl: string): Promise<string>
     if (res.status === 404) throw new Error("Article not found.");
     throw new Error(`HTTP ${res.status}`);
   }
-  const html = await res.text();
+  const rawHtml = await res.text();
 
-  const noScriptStyle = html
+  const noScriptStyle = rawHtml
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "");
 
-  let chunk = noScriptStyle;
-  const articleMatch = noScriptStyle.match(/<article[\s>][\s\S]*?<\/article>/i);
-  if (articleMatch) chunk = articleMatch[0];
-  else {
-    const mainMatch = noScriptStyle.match(/<main[\s>][\s\S]*?<\/main>/i);
-    if (mainMatch) chunk = mainMatch[0];
+  let workingChunk = pickArticleBodyChunk(noScriptStyle);
+  let plain = stripHtmlForArticle(workingChunk);
+  if (plain.length < MIN_EXTRACT_CHARS) {
+    workingChunk = noScriptStyle;
+    plain = stripHtmlForArticle(workingChunk);
   }
-  let text = stripHtmlForArticle(chunk).slice(0, MAX_ARTICLE_PLAIN_CHARS);
+  plain = postProcessArticlePlainText(articleUrl, plain).slice(0, MAX_ARTICLE_PLAIN_CHARS);
 
-  if (text.length < MIN_EXTRACT_CHARS) {
-    text = stripHtmlForArticle(noScriptStyle).slice(0, MAX_ARTICLE_PLAIN_CHARS);
-  }
-  text = postProcessArticlePlainText(articleUrl, text);
-  if (text.length < MIN_EXTRACT_CHARS) {
+  let html = sanitizeArticleReaderHtml(workingChunk);
+  html = trimOpenAiArticleHtml(articleUrl, html);
+  html = html.slice(0, MAX_ARTICLE_HTML_CHARS);
+
+  if (plain.length < MIN_EXTRACT_CHARS) {
     throw new Error("Could not extract enough text from article");
   }
+
+  return { text: plain, html };
+}
+
+/**
+ * Fetch article HTML and extract main plain text (article/main regions preferred).
+ * Prefer `fetchArticleTextAndHtml` when you also need reader HTML.
+ */
+export async function fetchArticlePlainText(articleUrl: string): Promise<string> {
+  const { text } = await fetchArticleTextAndHtml(articleUrl);
   return text;
 }

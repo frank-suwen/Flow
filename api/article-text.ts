@@ -1,9 +1,9 @@
 // FILE: api/article-text.ts
 // GET /api/article-text?url=<encoded>  or  POST /api/article-text { "url": "https://..." }
-// Returns { text: string } — plain excerpt for blog deep-dive client grounding (allowlisted hosts only).
+// Returns { text, html } — plain for AI grounding; sanitized HTML for in-app reader (allowlisted hosts only).
 
 import {
-  fetchArticlePlainText,
+  fetchArticleTextAndHtml,
   isBlogArticleUrlAllowed,
   MAX_ARTICLE_PLAIN_CHARS,
 } from "../lib/articlePlainText";
@@ -25,14 +25,20 @@ export async function GET(request: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
       });
     }
-    const text = (await fetchArticlePlainText(url)).slice(0, MAX_ARTICLE_PLAIN_CHARS);
-    return new Response(JSON.stringify({ text }), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "private, max-age=300",
-      },
-    });
+    const { text, html } = await fetchArticleTextAndHtml(url);
+    return new Response(
+      JSON.stringify({
+        text: text.slice(0, MAX_ARTICLE_PLAIN_CHARS),
+        html,
+      }),
+      {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, max-age=300",
+        },
+      }
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return new Response(JSON.stringify({ error: "Article fetch failed", details: message }), {
@@ -66,14 +72,20 @@ export async function POST(request: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
       });
     }
-    const text = (await fetchArticlePlainText(url)).slice(0, MAX_ARTICLE_PLAIN_CHARS);
-    return new Response(JSON.stringify({ text }), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "private, max-age=300",
-      },
-    });
+    const { text, html } = await fetchArticleTextAndHtml(url);
+    return new Response(
+      JSON.stringify({
+        text: text.slice(0, MAX_ARTICLE_PLAIN_CHARS),
+        html,
+      }),
+      {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, max-age=300",
+        },
+      }
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return new Response(JSON.stringify({ error: "Article fetch failed", details: message }), {
