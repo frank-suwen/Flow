@@ -2,12 +2,13 @@
 
 import { useState, useEffect } from "react";
 import type { RssSource, SourceReadStats, Theme } from "./storage";
-import { getApiBaseUrl, setApiBaseUrl } from "./storage";
+import { BLOG_SOURCE_IDS, getApiBaseUrl, setApiBaseUrl } from "./storage";
 import "./SourceManager.css";
 
 const newId = () => `src-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const CHART_COLORS = ["#e07c54", "#5b8def", "#6abf69", "#b47dd8", "#f2b84b", "#8a8f98"];
 const MAX_CHART_SOURCES = 5;
+const READ_ANALYTICS_BLOGS_LABEL = "Blogs";
 
 function SunIcon() {
   return (
@@ -51,10 +52,24 @@ function buildChartSlices(
   readStatsBySource: Record<string, SourceReadStats>,
   key: StatKey
 ): ChartSlice[] {
-  const rows = sources
-    .map((s) => ({ label: s.name, value: readStatsBySource[s.id]?.[key] ?? 0 }))
-    .filter((r) => r.value > 0)
-    .sort((a, b) => b.value - a.value);
+  let blogsSum = 0;
+  const rows: { label: string; value: number }[] = [];
+
+  for (const s of sources) {
+    const value = readStatsBySource[s.id]?.[key] ?? 0;
+    if (value <= 0) continue;
+    if (BLOG_SOURCE_IDS.has(s.id)) {
+      blogsSum += value;
+    } else {
+      rows.push({ label: s.name, value });
+    }
+  }
+
+  if (blogsSum > 0) {
+    rows.push({ label: READ_ANALYTICS_BLOGS_LABEL, value: blogsSum });
+  }
+
+  rows.sort((a, b) => b.value - a.value);
   const top = rows.slice(0, MAX_CHART_SOURCES).map((r, i) => ({
     label: r.label,
     value: r.value,
