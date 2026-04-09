@@ -283,7 +283,7 @@ No other environment variables are required for the current implementation.
 | Styling | Plain CSS with custom properties (design tokens), Inter font |
 | UI libraries | `sonner` (toasts), `marked` (Markdown), `DOMPurify` (sanitization), `KaTeX` (math) |
 | Backend | Vercel serverless functions (Node.js 18+) |
-| AI | Google Gemini API (gemini-3-flash-preview → gemini-2.5-flash → gemini-2.5-flash-lite fallback chain) |
+| AI | Google Gemini API (gemini-3.1-flash-lite-preview → gemini-3-flash-preview → gemini-2.5-flash → gemini-2.5-flash-lite fallback chain) |
 | RSS parsing | `rss-parser` |
 | Deployment | Vercel (Hobby plan compatible, ≤12 serverless functions) |
 | Data storage | Client-side `localStorage` only — no database, no auth |

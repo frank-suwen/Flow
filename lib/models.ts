@@ -1,8 +1,9 @@
 /**
  * Ordered by preference. We try each model in sequence and fall back on failures.
- * Verified for this API key via ListModels (v1beta + generateContent).
+ * Verify ids via ListModels (v1beta + generateContent) if a preview model changes.
  */
 export const GEMINI_MODELS = [
+  "gemini-3.1-flash-lite-preview",
   "gemini-3-flash-preview",
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
