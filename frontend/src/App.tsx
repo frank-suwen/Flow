@@ -321,10 +321,16 @@ export default function App() {
             const excludeSlugs = getNewsletterPaperExcludeSlugsForSiblingSlot(day, nlCached);
             const paper = await fetchNewsletterDailyPaper({ slotKey: day.slotKey, weekKey, readPaperSlugs: readSlugs, excludePaperSlugs: excludeSlugs });
             const linkUrl = paper.paperUrl || paper.issueUrl;
+            const summaryHtml = paper.summaryPlain
+              .split(/\n{2,}/)
+              .map((para) => para.trim())
+              .filter(Boolean)
+              .map((para) => `<p>${escapeHtml(para)}</p>`)
+              .join("\n");
             const description = [
               linkUrl ? `<p><a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer">Open paper</a></p>` : "",
               "<hr>",
-              `<p>${escapeHtml(paper.summaryPlain)}</p>`,
+              summaryHtml,
             ].filter(Boolean).join("\n");
             const stableId = `newsletter-paper-${paper.slug}`;
             const item: FeedItem = {

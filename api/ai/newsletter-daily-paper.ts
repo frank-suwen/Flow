@@ -28,18 +28,48 @@ function slugify(text: string): string {
     .slice(0, 80);
 }
 
-function stripHtml(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
+function decodeHtmlEntities(s: string): string {
+  return s
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
+    .replace(/&apos;/gi, "'")
     .replace(/&#39;/g, "'")
+    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+/** Strip HTML to flat single-line text (for titles, slug generation, etc.). */
+function stripHtml(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+  )
     .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Strip HTML while preserving paragraph structure as newline-separated plain text. */
+function stripHtmlPreserveParagraphs(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<\/p>/gi, "\n\n")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/li>/gi, "\n")
+      .replace(/<li[^>]*>/gi, "\u2022 ")
+      .replace(/<\/(?:div|h[1-6]|blockquote)>/gi, "\n\n")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
@@ -70,7 +100,7 @@ function parsePapersFromHtml(html: string): ParsedPaper[] {
     if (!slug) continue;
 
     const paperUrl = extractPaperLink(section);
-    const summaryPlain = stripHtml(section)
+    const summaryPlain = stripHtmlPreserveParagraphs(section)
       .replace(/^\d{1,2}\.\s*/, "")
       .replace(new RegExp(`^${rawTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "")
       .replace(/\s*Paper\s*\|\s*Tweet\s*$/i, "")
