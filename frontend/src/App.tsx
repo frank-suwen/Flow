@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import type { FeedItem } from "./api";
-import { fetchHfDailyPaper, fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
+import { fetchHfDailyPaper, fetchNewsletterDailyPaper, fetchDailyQuestion, fetchFeed, fetchMacroWrap } from "./api";
 import {
   clearReadStats,
   getMacroWrapCadenceContext,
@@ -35,6 +35,11 @@ import {
   type FeedItemVoteRecord,
   type Theme,
   HF_DAILY_PAPER_SOURCE_ID,
+  NEWSLETTER_PAPER_SOURCE_ID,
+  loadNewsletterPaperCache,
+  saveNewsletterPaperCache,
+  loadReadNewsletterPaperSlugs,
+  getNewsletterPaperExcludeSlugsForSiblingSlot,
   loadTheme,
   saveTheme,
 } from "./storage";
@@ -298,6 +303,47 @@ export default function App() {
               }], "cached");
             }
             throw hfErr;
+          }
+        }
+
+        if (src.id === NEWSLETTER_PAPER_SOURCE_ID) {
+          const day = getUsEasternDayContext();
+          const weekKey = getIsoWeekKey();
+          const nlCached = loadNewsletterPaperCache();
+          if (nlCached && nlCached.slotKey === day.slotKey && nlCached.weekKey === weekKey) {
+            return ok([{
+              id: nlCached.item.id, title: nlCached.item.title, link: nlCached.item.link,
+              publishedAt: nlCached.item.publishedAt, description: nlCached.item.description,
+            }], "cached");
+          }
+          try {
+            const readSlugs = loadReadNewsletterPaperSlugs();
+            const excludeSlugs = getNewsletterPaperExcludeSlugsForSiblingSlot(day, nlCached);
+            const paper = await fetchNewsletterDailyPaper({ slotKey: day.slotKey, weekKey, readPaperSlugs: readSlugs, excludePaperSlugs: excludeSlugs });
+            const linkUrl = paper.paperUrl || paper.issueUrl;
+            const description = [
+              linkUrl ? `<p><a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer">Open paper</a></p>` : "",
+              "<hr>",
+              `<p>${escapeHtml(paper.summaryPlain)}</p>`,
+            ].filter(Boolean).join("\n");
+            const stableId = `newsletter-paper-${paper.slug}`;
+            const item: FeedItem = {
+              id: stableId, title: `AI Newsletter Paper — ${paper.title}`, link: linkUrl,
+              publishedAt: paper.generatedAt, description,
+            };
+            saveNewsletterPaperCache({
+              slotKey: day.slotKey, weekKey, dayKey: day.dayKey, paperSlug: paper.slug,
+              item: { ...item, sourceName: src.name, sourceId: src.id },
+            });
+            return ok([item], "updated");
+          } catch (nlErr) {
+            if (nlCached) {
+              return ok([{
+                id: nlCached.item.id, title: `${nlCached.item.title} (cached)`, link: nlCached.item.link,
+                publishedAt: nlCached.item.publishedAt, description: nlCached.item.description,
+              }], "cached");
+            }
+            throw nlErr;
           }
         }
 

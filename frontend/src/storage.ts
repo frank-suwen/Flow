@@ -11,6 +11,7 @@ const DAILY_QUESTION_CACHE_KEY = "rss_daily_question_cache_v1";
 const DAILY_QUESTION_HISTORY_KEY = "rss_daily_question_history_v1";
 /** HF weekly paper cache (slot + ISO week + stable paper id). */
 const HF_PAPER_CACHE_KEY = "rss_hf_paper_cache_v1";
+const NEWSLETTER_PAPER_CACHE_KEY = "rss_newsletter_paper_cache_v1";
 const LEGACY_DAIR_PAPER_CACHE_KEY = "rss_dair_paper_cache_v1";
 const IMPROVED_ANSWER_CACHE_KEY = "rss_improved_answer_cache_v1";
 const PAPER_DIVE_CACHE_KEY = "rss_paper_dive_cache_v1";
@@ -32,6 +33,8 @@ export const HF_DAILY_PAPER_SOURCE_ID = "hf-daily-paper";
 export const NETFLIX_TECH_BLOG_SOURCE_ID = "netflix-tech-blog";
 /** OpenAI official news RSS (broad newsroom feed; shares one feed slot with other `BLOG_SOURCE_IDS`). */
 export const OPENAI_NEWS_SOURCE_ID = "openai-news";
+/** Elvis Saravia's "Top AI Papers of the Week" newsletter — one paper per slot. */
+export const NEWSLETTER_PAPER_SOURCE_ID = "newsletter-daily-paper";
 
 /**
  * Engineering-blog RSS sources that share a single reserved slot in the main feed.
@@ -171,6 +174,14 @@ export type DailyPaperCache = {
   item: CachedFeedItem;
 };
 
+export type NewsletterPaperCache = {
+  slotKey: string;
+  weekKey: string;
+  dayKey: string;
+  paperSlug: string;
+  item: CachedFeedItem;
+};
+
 export type DailyQuestionHistoryEntry = {
   shownCount: number;
   lastShownAt?: string;
@@ -236,6 +247,7 @@ const DEFAULT_SOURCES: RssSource[] = [
   { id: MACRO_WRAP_SOURCE_ID, name: "Daily Macro Market Wrap", url: "https://flow.local/macro-market-wrap" },
   { id: DAILY_QUESTION_SOURCE_ID, name: "Daily Interview Question", url: "https://flow.local/daily-interview-question" },
   { id: HF_DAILY_PAPER_SOURCE_ID, name: "Daily HF Paper", url: "https://flow.local/hf-daily-paper" },
+  { id: NEWSLETTER_PAPER_SOURCE_ID, name: "Daily AI Newsletter Paper", url: "https://flow.local/newsletter-daily-paper" },
 ];
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -469,6 +481,13 @@ export function loadSources(): RssSource[] {
         url: "https://openai.com/news/rss.xml",
       });
     }
+    if (!stored.some((s) => s.id === NEWSLETTER_PAPER_SOURCE_ID)) {
+      missing.push({
+        id: NEWSLETTER_PAPER_SOURCE_ID,
+        name: "Daily AI Newsletter Paper",
+        url: "https://flow.local/newsletter-daily-paper",
+      });
+    }
     if (missing.length > 0) {
       const next = [...stored, ...missing];
       saveJson(SOURCES_KEY, next);
@@ -697,6 +716,55 @@ export function getHfPaperExcludeIdsForSiblingSlot(day: DayContext, cached: Dail
   if (cached.slotKey === day.slotKey) return [];
   if (!cached.paperId) return [];
   return [cached.paperId];
+}
+
+export function loadNewsletterPaperCache(): NewsletterPaperCache | null {
+  const raw = loadJson<unknown>(NEWSLETTER_PAPER_CACHE_KEY, null);
+  return normalizeNewsletterPaperCache(raw);
+}
+
+function normalizeNewsletterPaperCache(raw: unknown): NewsletterPaperCache | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.slotKey !== "string" || !c.slotKey.trim()) return null;
+  if (!c.item || typeof c.item !== "object") return null;
+  const item = c.item as Record<string, unknown>;
+  if (typeof item.id !== "string" || typeof item.title !== "string") return null;
+  const weekKey = typeof c.weekKey === "string" ? c.weekKey.trim() : "";
+  const dayKey = typeof c.dayKey === "string" ? c.dayKey.trim() : "";
+  const paperSlug = typeof c.paperSlug === "string" ? c.paperSlug.trim() : "";
+  if (!weekKey || !dayKey || !paperSlug) return null;
+  return {
+    slotKey: c.slotKey.trim(),
+    weekKey,
+    dayKey,
+    paperSlug,
+    item: c.item as CachedFeedItem,
+  };
+}
+
+export function saveNewsletterPaperCache(cache: NewsletterPaperCache): void {
+  saveJson(NEWSLETTER_PAPER_CACHE_KEY, cache);
+}
+
+export function loadReadNewsletterPaperSlugs(): string[] {
+  const store = loadReadStatsStore();
+  const prefix = "newsletter-paper-";
+  const out: string[] = [];
+  for (const k of Object.keys(store.seenItemIds)) {
+    if (!k.startsWith(prefix)) continue;
+    const slug = k.slice(prefix.length).trim();
+    if (slug) out.push(slug);
+  }
+  return out;
+}
+
+export function getNewsletterPaperExcludeSlugsForSiblingSlot(day: DayContext, cached: NewsletterPaperCache | null): string[] {
+  if (!cached) return [];
+  if (cached.dayKey !== day.dayKey) return [];
+  if (cached.slotKey === day.slotKey) return [];
+  if (!cached.paperSlug) return [];
+  return [cached.paperSlug];
 }
 
 function loadImprovedAnswerStore(): Record<string, ImprovedAnswerCacheEntry> {

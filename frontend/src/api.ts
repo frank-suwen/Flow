@@ -213,6 +213,39 @@ export async function fetchHfDailyPaper(params: {
   return res.json() as Promise<HfDailyPaperResponse>;
 }
 
+export type NewsletterDailyPaperResponse = {
+  title: string;
+  slug: string;
+  paperUrl: string;
+  summaryPlain: string;
+  issueUrl: string;
+  generatedAt: string;
+};
+
+export async function fetchNewsletterDailyPaper(params: {
+  slotKey: string;
+  weekKey: string;
+  readPaperSlugs: string[];
+  excludePaperSlugs: string[];
+}): Promise<NewsletterDailyPaperResponse> {
+  const endpoint = `${getApiBase()}/api/ai/newsletter-daily-paper`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      slotKey: params.slotKey,
+      weekKey: params.weekKey,
+      readPaperSlugs: params.readPaperSlugs,
+      excludePaperSlugs: params.excludePaperSlugs,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { error?: string })?.error ?? (body as { details?: string })?.details ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<NewsletterDailyPaperResponse>;
+}
+
 export type PaperDeepReadResponse = {
   deepReadMarkdown: string;
   nextStepsMarkdown: string;

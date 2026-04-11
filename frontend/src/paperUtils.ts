@@ -2,7 +2,7 @@
 // Helpers for arXiv / Daily HF paper deep-dive features.
 
 import { isBlogFeedSource } from "./feedBlog";
-import { HF_DAILY_PAPER_SOURCE_ID } from "./storage";
+import { HF_DAILY_PAPER_SOURCE_ID, NEWSLETTER_PAPER_SOURCE_ID } from "./storage";
 
 /** RSS bodies shorter than this (plain text, tags stripped) trigger a full-article fetch in the reader. */
 export const THIN_BLOG_FEED_PLAIN_MAX = 900;
@@ -27,6 +27,7 @@ export function isThinBlogFeedDescription(feedHtmlOrPlain: string): boolean {
 
 export function isPaperDeepDiveEligible(item: { sourceId: string; link: string }): boolean {
   if (item.sourceId === HF_DAILY_PAPER_SOURCE_ID) return true;
+  if (item.sourceId === NEWSLETTER_PAPER_SOURCE_ID) return true;
   try {
     const u = new URL(item.link);
     const host = u.hostname.replace(/^www\./, "").toLowerCase();
