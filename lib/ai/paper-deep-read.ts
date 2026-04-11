@@ -3,8 +3,8 @@
 // Body: { title?, abstractPlain?: string, summary?, link?, contentMode?: "paper"|"blog", articleUrl?: string }
 // Returns: { deepReadMarkdown, nextStepsMarkdown, model }
 
-import { fetchArticlePlainText, isBlogArticleUrlAllowed } from "../../lib/articlePlainText";
-import { GEMINI_BASE, GEMINI_MODELS } from "../../lib/models";
+import { fetchArticlePlainText, isBlogArticleUrlAllowed } from "../articlePlainText";
+import { GEMINI_BASE, GEMINI_MODELS } from "../models";
 
 declare const process: { env: Record<string, string | undefined> };
 const MAX_ATTEMPTS_PER_MODEL = 2;

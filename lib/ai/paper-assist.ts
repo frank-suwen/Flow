@@ -5,8 +5,8 @@
 //   { action: "term", title?, abstractPlain, summary?, term, context }
 //   { action: "chat", title?, abstractPlain, summary?, messages: {role,content}[] }
 
-import { fetchArticlePlainText, isBlogArticleUrlAllowed } from "../../lib/articlePlainText";
-import { GEMINI_BASE, GEMINI_MODELS } from "../../lib/models";
+import { fetchArticlePlainText, isBlogArticleUrlAllowed } from "../articlePlainText";
+import { GEMINI_BASE, GEMINI_MODELS } from "../models";
 
 declare const process: { env: Record<string, string | undefined> };
 const MAX_ATTEMPTS_PER_MODEL = 2;

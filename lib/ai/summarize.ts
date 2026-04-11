@@ -6,8 +6,8 @@
 // When content is empty or metadata-only (e.g. HN "Article URL: ...") and url is provided, fetches the article and summarizes it.
 // Returns: { summary: string } (or { evaluation: string } for scope "evaluate")
 
-import { GEMINI_BASE, GEMINI_MODELS } from "../../lib/models";
-import { fetchArticlePlainText, stripHtmlForArticle } from "../../lib/articlePlainText";
+import { GEMINI_BASE, GEMINI_MODELS } from "../models";
+import { fetchArticlePlainText, stripHtmlForArticle } from "../articlePlainText";
 
 declare const process: { env: Record<string, string | undefined> };
 
