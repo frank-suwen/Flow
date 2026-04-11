@@ -158,6 +158,14 @@ export default function App() {
   const readerExternalReturnPendingRef = useRef(false);
   const readerScrollPositionRef = useRef(0);
   const readerRestoreTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /** Kept in sync with `hiddenIds` so refresh merge can use the latest set synchronously (e.g. after clearing hidden). */
+  const hiddenIdsRef = useRef<Set<string>>(hiddenIds);
+  /** When true, next `onRefresh` bypasses the inter-refresh cooldown (used when restoring removed items). */
+  const skipRefreshCooldownOnceRef = useRef(false);
+
+  useEffect(() => {
+    hiddenIdsRef.current = hiddenIds;
+  }, [hiddenIds]);
 
   const setHiddenIds = useCallback((next: Set<string>) => {
     setHiddenIdsState(next);
@@ -177,7 +185,9 @@ export default function App() {
       toast("Refresh in progress. Please wait…");
       return;
     }
-    if (lastRefreshedAt != null) {
+    const bypassCooldown = skipRefreshCooldownOnceRef.current;
+    skipRefreshCooldownOnceRef.current = false;
+    if (lastRefreshedAt != null && !bypassCooldown) {
       const elapsed = Date.now() - lastRefreshedAt;
       if (elapsed < REFRESH_COOLDOWN_MS) {
         const remainingSec = Math.max(1, Math.ceil((REFRESH_COOLDOWN_MS - elapsed) / 1000));
@@ -380,7 +390,7 @@ export default function App() {
         results.push({ sourceId: r.sourceId, sourceName: r.sourceName, items: r.items });
       }
     }
-    const merged = mergeAndSort(results, hiddenIds);
+    const merged = mergeAndSort(results, hiddenIdsRef.current);
     const displayItems = applySingleBlogSlot({
       mergedNewestFirst: merged,
       maxFeedItems: MAX_FEED_ITEMS,
@@ -399,7 +409,17 @@ export default function App() {
         window.scrollTo({ top: 0, left: 0, behavior: "auto" });
       }, 120);
     }
-  }, [sources, hiddenIds, loading, lastRefreshedAt]);
+  }, [sources, loading, lastRefreshedAt]);
+
+  const restoreRemovedFromFeed = useCallback(() => {
+    if (hiddenIdsRef.current.size === 0) return;
+    const empty = new Set<string>();
+    hiddenIdsRef.current = empty;
+    setHiddenIds(empty);
+    skipRefreshCooldownOnceRef.current = true;
+    toast("Refreshing feed…");
+    void onRefresh();
+  }, [setHiddenIds, onRefresh]);
 
   const onHide = useCallback((id: string) => {
     setHiddenIds(addHiddenId(hiddenIds, id));
@@ -633,6 +653,8 @@ export default function App() {
             clearReadStats();
             setReadStatsBySource(loadReadStatsBySource(sources.map((s) => s.id)));
           }}
+          removedFromFeedCount={hiddenIds.size}
+          onRestoreRemovedFromFeed={restoreRemovedFromFeed}
           onClose={() => setShowSources(false)}
           theme={theme}
           onToggleTheme={onToggleTheme}

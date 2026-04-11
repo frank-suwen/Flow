@@ -39,6 +39,10 @@ type Props = {
   readStatsBySource: Record<string, SourceReadStats>;
   setSources: (s: RssSource[] | ((prev: RssSource[]) => RssSource[])) => void;
   onResetReadStats: () => void;
+  /** Count of feed item ids hidden via swipe / remove-from-reader. */
+  removedFromFeedCount: number;
+  /** Clears hidden ids and refreshes the feed so removed stories can appear again. */
+  onRestoreRemovedFromFeed: () => void;
   onClose: () => void;
   theme: Theme;
   onToggleTheme: () => void;
@@ -141,6 +145,8 @@ export function SourceManager({
   readStatsBySource,
   setSources,
   onResetReadStats,
+  removedFromFeedCount,
+  onRestoreRemovedFromFeed,
   onClose,
   theme,
   onToggleTheme,
@@ -233,6 +239,20 @@ export function SourceManager({
         </button>
         <button type="button" className="source-btn" onClick={onResetReadStats}>
           Reset read stats
+        </button>
+        <button
+          type="button"
+          className="source-btn"
+          onClick={onRestoreRemovedFromFeed}
+          disabled={removedFromFeedCount === 0}
+          title={
+            removedFromFeedCount === 0
+              ? "No stories are currently hidden from the feed"
+              : "Clear the hidden list and refresh the feed so those stories can appear again"
+          }
+        >
+          Restore removed
+          {removedFromFeedCount > 0 ? ` (${removedFromFeedCount})` : ""}
         </button>
         <button
           type="button"
